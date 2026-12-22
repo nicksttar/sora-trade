@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="План развития SORA Smart Trading System: текущая работа и следующие этапы проекта.">
+  <title>Roadmap · SORA Smart Trading</title>
+  <link rel="stylesheet" href="landing.css">
+  <link rel="stylesheet" href="roadmap.css">
+  <script defer src="roadmap.js"></script>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="landing.html" aria-label="SORA Home">
+        <span class="emblem" aria-hidden="true">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="48" fill="white"/>
+            <path fill="black" d="M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z"/>
+            <path fill="black" d="M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong><svg class="sora-wordmark sora-brand" viewBox="0 0 220 40" role="img" aria-label="SORA"><path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/><ellipse cx="79" cy="20" rx="14.5" ry="13.5"/><path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/><path d="M185 34 L198 7 H200 L213 34"/></svg><span>Smart Trading</span></strong>
+          <small class="session"><i class="dot"></i><span>SMART ENGINE · SOLANA PAPER</span></small>
+        </span>
+      </a>
+      <nav class="nav" aria-label="Навигация">
+        <a href="landing.html#features">Модули</a>
+        <a href="landing.html#engine">Выходы</a>
+        <a class="nav-roadmap" href="roadmap.html" aria-current="page"><i class="dot dot-blue"></i>Roadmap</a>
+        <a class="nav-pill" href="/demo">Demo</a>
+        <a class="nav-pill nav-primary" href="/">Paper Desk ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap roadmap-main">
+    <section class="roadmap-intro" aria-labelledby="roadmap-title">
+      <span class="mono-label">$ cat sora-roadmap.json</span>
+      <h1 id="roadmap-title">Roadmap развития <span>SORA</span></h1>
+      <p>Путь от Solana paper-тестбенча к системе для нескольких рынков. Этапы идут сверху вниз: выполненные, текущий и следующие по плану.</p>
+    </section>
+
+    <section class="panel roadmap-overview" aria-label="Прогресс проекта">
+      <div class="roadmap-progress-head">
+        <span class="mono-label">SYSTEM EVOLUTION · TESTBED TO MULTI-MARKET</span>
+        <strong class="green">2 / 4 этапа завершено</strong>
+      </div>
+      <div class="progress-track" role="img" aria-label="Два из четырёх этапов завершены">
+        <div class="progress-fill"></div>
+      </div>
+      <div class="roadmap-filters" role="group" aria-label="Фильтр этапов Roadmap">
+        <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">Все этапы</button>
+        <button type="button" class="filter-btn" data-filter="shipped" aria-pressed="false">Выполнено</button>
+        <button type="button" class="filter-btn" data-filter="active" aria-pressed="false">В работе</button>
+        <button type="button" class="filter-btn" data-filter="planned" aria-pressed="false">В планах</button>
+      </div>
+    </section>
+
+    <ol class="roadmap-timeline" aria-label="Этапы развития проекта">
+      <li class="phase-card" data-status="shipped">
+        <div class="phase-top"><span class="mono-label">PHASE 01 · Q4 2026</span><span class="badge" data-type="READY">SHIPPED</span></div>
+        <h2>Ядро и первый полигон (Solana Paper)</h2>
+        <ul>
+          <li>Автономный движок на Node.js 22 без внешних зависимостей</li>
+          <li>Атомарный учёт сделок, позиций и телеметрии в локальной SQLite-базе</li>
+          <li>10 детерминированных правил отбора, аудит контрактов и Wash-Trade фильтр</li>
+          <li>Модуль <code>LP guard</code> для проверки защиты ликвидности на живом рынке</li>
+        </ul>
+      </li>
+      <li class="phase-card" data-status="shipped">
+        <div class="phase-top"><span class="mono-label">PHASE 02 · Q4 2026</span><span class="badge" data-type="READY">SHIPPED</span></div>
+        <h2>Pulse-аналитика и лаборатория стратегий</h2>
+        <ul>
+          <li>Детектор ускорения спроса <code>Pulse</code> с оценкой новых участников и крупных потоков</li>
+          <li>Четырёхэтапный алгоритм выхода <code>START → TRIM → RUN → TAIL</code></li>
+          <li>Сравнение стратегий (<code>Dynamic / 15m / 45m</code>) и <code>Exit replay</code></li>
+          <li>24-часовой трекер пропущенных движений <code>Missed moves</code> (2× / 5× / 10×)</li>
+        </ul>
+      </li>
+      <li class="phase-card" data-status="active">
+        <div class="phase-top"><span class="mono-label">PHASE 03 · Q1 2027</span><span class="badge" data-type="HOLD">IN PROGRESS</span></div>
+        <h2>Мульти-рыночные адаптеры и потоки &lt; 5s</h2>
+        <ul>
+          <li>Рыночные коннекторы для перехода от Solana testbed к другим DEX и спот-CEX</li>
+          <li>WebSocket-подписки на стаканы и события ликвидности вместо периодического опроса</li>
+          <li>Единый интерфейс SORA и экспорт отчётов по эффективности стратегий</li>
+          <li>Профили риск-менеджмента для разных рынков и уровней волатильности</li>
+        </ul>
+      </li>
+      <li class="phase-card" data-status="planned">
+        <div class="phase-top"><span class="mono-label">PHASE 04 · Q2 2027</span><span class="badge" data-type="BUY">PLANNED</span></div>
+        <h2>Smart Execution и мульти-портфели</h2>
+        <ul>
+          <li>Модель исполнения с глубиной стакана, проскальзыванием и комиссиями площадок</li>
+          <li>Параллельные paper-портфели для A/B-тестирования на разных рынках</li>
+          <li>Уведомления в Telegram и Discord по сигналам входа, выхода и риска</li>
+          <li>Read-only дашборд для удалённого контроля системы</li>
+        </ul>
+      </li>
+    </ol>
+
+    <section class="panel roadmap-launch">
+      <div>
+        <span class="mono-label">$ node server.mjs</span>
+        <h2>Посмотрите SORA в деле</h2>
+        <p>Запустите локальный paper-тестбенч или откройте демо со сценарными данными.</p>
+      </div>
+      <div class="launch-actions">
+        <a class="btn btn-primary" href="/">Открыть Paper Desk ↗</a>
+        <a class="btn btn-ghost" href="/demo">Запустить Demo</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer wrap">
+    <span class="footer-brand">SORA · Smart Trading System · Active Testbed: Solana Paper</span>
+    <span><a class="link-btn" href="landing.html">На главную ↑</a></span>
+  </footer>
+</body>
+</html>

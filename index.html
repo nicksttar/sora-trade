@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>SORA · Trading Desk — Demo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='white'/%3E%3Cpath fill='black' d='M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="reference.css">
+  <link rel="stylesheet" href="live.css">
+  <script defer src="common.js"></script>
+  <script defer src="replay.js"></script>
+  <script defer src="wheel.js"></script>
+  <script defer src="chart.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="desk">
+    <header>
+      <button id="aspect" title="Original proportions / fit screen (R)" aria-label="Original proportions" aria-pressed="false">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="48" fill="white"/>
+          <path fill="black" d="M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z"/>
+          <path fill="black" d="M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z"/>
+        </svg>
+      </button>
+      <div class="brand">
+        <h1><svg class="sora-wordmark sora-desk" viewBox="0 0 220 40" role="img" aria-label="SORA"><path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/><ellipse cx="79" cy="20" rx="14.5" ry="13.5"/><path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/><path d="M185 34 L198 7 H200 L213 34"/></svg><span>Trading Desk</span></h1>
+        <div class="session"><i></i><time id="clock"></time> · fresh memes · spot · demo · <a id="paperLink" href="http://127.0.0.1:4173/" title="Run Start Nova.cmd first">Paper ↗</a> · <a href="landing.html">Landing</a></div>
+      </div>
+      <section class="account" aria-label="Simulated balance">
+        <div class="label">Balance</div>
+        <div id="balance" class="green"></div>
+        <div class="totals"><span id="multiple"></span> from $50 · <span id="trades"></span> trades · <span id="wins"></span>/<span id="losses"></span></div>
+      </section>
+    </header>
+
+    <section class="panel stage" aria-label="SORA wheel">
+      <canvas id="wheel" role="img" aria-label="Ten agents scanning eight simulated token pairs"></canvas>
+      <h2><svg class="sora-wordmark sora-sm" viewBox="0 0 220 40" role="img" aria-label="SORA"><path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/><ellipse cx="79" cy="20" rx="14.5" ry="13.5"/><path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/><path d="M185 34 L198 7 H200 L213 34"/></svg> <span id="wheelTitle">Wheel · 10 Agents</span></h2>
+      <div class="stage-controls">
+        <div id="marketSwitch" class="market-switch" role="group" aria-label="Market mode">
+          <button type="button" data-market="solana" class="active" aria-pressed="true"><i></i>SOL SCAN</button>
+          <button type="button" data-market="normal" aria-pressed="false"><i></i>NORMAL</button>
+        </div>
+        <button id="toggle" title="Pause / resume (Space)"><i></i><span>spinning</span></button>
+      </div>
+      <aside class="scan">
+        <dl class="counters">
+          <div><dt>Pairs scanned</dt><dd id="pairs"></dd></div>
+          <div><dt>Signals / sec</dt><dd id="signals"></dd></div>
+          <div><dt>Passed</dt><dd id="passed" class="green"></dd></div>
+          <div><dt>Blocked</dt><dd id="blocked" class="red"></dd></div>
+          <div><dt>Consensus</dt><dd id="consensus" class="orange"></dd></div>
+        </dl>
+        <div class="transmitter">
+          <div class="label">Transmitting</div>
+          <strong id="agent"></strong>
+          <div id="message"></div>
+        </div>
+      </aside>
+
+      <aside class="decision">
+        <section class="verdict">
+          <h3><svg class="sora-wordmark sora-sm" viewBox="0 0 220 40" role="img" aria-label="SORA"><path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/><ellipse cx="79" cy="20" rx="14.5" ry="13.5"/><path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/><path d="M185 34 L198 7 H200 L213 34"/></svg> verdict</h3>
+          <div id="action"></div>
+          <div id="symbol" class="pair"></div>
+          <div id="reason"></div>
+        </section>
+        <section class="position">
+          <h3>Position</h3>
+          <div id="empty">flat<small>waiting for the wheel</small></div>
+          <div id="open" hidden>
+            <div class="pair" id="held"></div>
+            <div>entry <b id="entry"></b></div>
+            <div>size <b id="size"></b></div>
+            <div>now <b id="pnl"></b></div>
+            <div class="track"><div id="progress"></div></div>
+          </div>
+        </section>
+        <dl class="summary">
+          <div><dt>win rate</dt><dd id="rate"></dd></div>
+          <div><dt>best trade</dt><dd id="best"></dd></div>
+          <div><dt>growth</dt><dd id="growth" class="orange"></dd></div>
+        </dl>
+      </aside>
+    </section>
+
+    <div class="lower">
+      <section class="panel market" aria-label="Simulated market">
+        <div class="chartHead">
+          <div id="marketPair" class="pair"></div>
+          <span>1m · SPOT</span>
+          <span>last <b id="last"></b> <span id="change"></span></span>
+          <span id="status"></span>
+        </div>
+        <canvas id="chart" role="img" aria-label="One-minute candles with volume, moving averages and trades"></canvas>
+      </section>
+      <section class="panel log" aria-label="Trading history">
+        <div class="logHead"><h2>$ tail -f wheel.log</h2><span id="count"></span></div>
+        <ol id="feed"></ol>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

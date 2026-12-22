@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>SORA · Система смарт-трейдинга</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='white'/%3E%3Cpath fill='black' d='M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="landing.css">
+  <script defer src="common.js"></script>
+  <script defer src="wheel.js"></script>
+  <script defer src="landing.js"></script>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top" aria-label="SORA Home">
+        <span class="emblem" aria-hidden="true">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="48" fill="white"/>
+            <path fill="black" d="M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z"/>
+            <path fill="black" d="M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>
+            <svg class="sora-wordmark sora-brand" viewBox="0 0 220 40" role="img" aria-label="SORA">
+              <path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/>
+              <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
+              <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
+              <path d="M185 34 L198 7 H200 L213 34"/>
+            </svg>
+            <span>Smart Trading</span>
+          </strong>
+          <small class="session"><i class="dot"></i><span id="liveStatus">SMART ENGINE · TESTBED: SOLANA PAPER</span></small>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="Навигация">
+        <a href="#features">Модули</a>
+        <a href="#engine">Выходы</a>
+        <a class="nav-roadmap" href="roadmap.html">
+          <i class="dot dot-blue"></i>Roadmap
+        </a>
+        <a class="nav-pill" id="navDemo" href="/demo">Demo</a>
+        <a class="nav-pill nav-primary" id="navDesk" href="/">Paper Desk ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <i class="dot" id="eyebrowDot"></i>
+          <span id="eyebrowText">SMART TRADING SYSTEM · ACTIVE TESTBED: SOLANA SCAN</span>
+        </div>
+
+        <h1>
+          <svg class="sora-wordmark sora-hero" viewBox="0 0 220 40" role="img" aria-label="SORA">
+            <path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/>
+            <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
+            <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
+            <path d="M185 34 L198 7 H200 L213 34"/>
+          </svg> — система<br>
+          <span>смарт-трейдинга</span><br>
+          нового поколения
+        </h1>
+
+        <p class="lead">
+          Автономный движок для системного поиска точек входа, контроля рисков и поэтапного сопровождения позиций.
+          Без «чёрных ящиков» и случайных ордеров: 10 детерминированных правил, анализ живого спроса <code>Pulse</code>,
+          защита ликвидности и лаборатория бэктестов. Прямо сейчас система проходит боевую калибровку на виртуальном стенде
+          в высокодинамичной среде Solana.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" id="heroDesk" href="/">Открыть Paper Desk ↗</a>
+          <a class="btn btn-ghost" id="heroDemo" href="/demo">Смотреть Demo</a>
+          <a class="btn btn-roadmap" id="roadmapBtn" href="roadmap.html">
+            <i class="dot dot-blue"></i>
+            <span>Roadmap</span>
+            <span class="btn-tag">4 PHASES</span>
+          </a>
+        </div>
+
+        <dl class="metrics" aria-label="Ключевые параметры">
+          <div class="metric">
+            <dt id="statModeLabel">Тестовый стенд</dt>
+            <dd class="green" id="statBalance">$50.00 <small id="statModeSub">Solana paper</small></dd>
+          </div>
+          <div class="metric">
+            <dt>Цикл анализа</dt>
+            <dd>68s <small>live telemetry</small></dd>
+          </div>
+          <div class="metric">
+            <dt>Ядро правил</dt>
+            <dd class="blue">10 <small>без ИИ</small></dd>
+          </div>
+          <div class="metric">
+            <dt>Риск капитала</dt>
+            <dd class="orange">$0 <small>paper sandbox</small></dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="hero-visual">
+        <section class="panel radar-panel" aria-label="Интерактивный радар SORA Wheel">
+          <div class="radar-head">
+            <h2>
+              <svg class="sora-wordmark sora-inline" viewBox="0 0 220 40" role="img" aria-label="SORA">
+                <path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/>
+                <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
+                <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
+                <path d="M185 34 L198 7 H200 L213 34"/>
+              </svg>
+              <span>WHEEL</span>
+            </h2>
+            <div class="market-switch" role="group" aria-label="Переключатель режима рынка">
+              <button type="button" class="switch-opt active" data-market="solana" aria-pressed="true">
+                <i class="dot"></i><span>SOL SCAN</span>
+              </button>
+              <button type="button" class="switch-opt" data-market="normal" aria-pressed="false">
+                <i class="dot dot-blue"></i><span>NORMAL</span>
+              </button>
+            </div>
+            <button type="button" id="wheelToggle" aria-pressed="false" title="Пауза / продолжить радар">
+              <i class="dot"></i><span>scanning</span>
+            </button>
+          </div>
+
+          <div class="radar-stage">
+            <canvas id="heroWheel" data-fit="square" role="img" aria-label="Анимированный радар десяти модулей проверки SORA"></canvas>
+          </div>
+
+          <div class="radar-hud">
+            <div class="transmitter-box" id="transmitterBox">
+              <div class="hud-top">
+                <span class="mono-label">TRANSMITTING MODULE</span>
+                <span class="badge" id="txTag" data-type="BUY">BUY</span>
+              </div>
+              <strong id="txModule">LIQUIDITY GUARD</strong>
+              <p id="txMessage">Reserve depth verified · exit safety armed</p>
+            </div>
+
+            <div class="feed-mini" aria-label="Лента сигналов">
+              <div class="feed-mini-head">
+                <span>$ tail -f sora.log</span>
+                <span class="muted">PAPER TESTBED</span>
+              </div>
+              <ul id="miniFeed"></ul>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="section wrap" id="features">
+      <div class="section-head">
+        <div>
+          <span class="mono-label">$ ls -la ./sora-core</span>
+          <h2>Архитектура смарт-трейдинга</h2>
+        </div>
+        <p class="section-sub">
+          Модули
+          <svg class="sora-wordmark sora-copy" viewBox="0 0 220 40" role="img" aria-label="SORA">
+            <path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/>
+            <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
+            <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
+            <path d="M185 34 L198 7 H200 L213 34"/>
+          </svg>
+          разделяют отбор, контроль рисков, тайминг спроса и сопровождение сделки.
+          Сейчас вся цепочка обкатывается в реальном времени на тестовом полигоне Solana с записью в <code>data/nova.sqlite</code>.
+        </p>
+      </div>
+
+      <div class="bento">
+        <article class="panel card">
+          <div class="card-top">
+            <span class="card-idx">01</span>
+            <span class="badge" data-type="BUY">SCORING</span>
+          </div>
+          <h3>Детерминированный отбор</h3>
+          <p>
+            10 жёстких правил в <code>paper.mjs</code> оценивают зрелость рынка, ликвидность, оборот и баланс потока заявок.
+            Для входа нужно 8/10 баллов и 6 обязательных критериев без ИИ-угадывания.
+          </p>
+          <footer><code>paper.mjs</code> · Rule-based engine</footer>
+        </article>
+
+        <article class="panel card">
+          <div class="card-top">
+            <span class="card-idx">02</span>
+            <span class="badge" data-type="STOP">LIQUIDITY GUARD</span>
+          </div>
+          <h3>Защита ликвидности в реальном времени</h3>
+          <p>
+            На текущем стенде <code>liquidity.mjs</code> напрямую читает резервы и структуру LP через RPC, блокируя вход
+            при риске вывода ликвидности и мгновенно закрывая позицию при просадке резерва.
+          </p>
+          <footer><code>liquidity.mjs</code> · Active safeguard</footer>
+        </article>
+
+        <article class="panel card">
+          <div class="card-top">
+            <span class="card-idx">03</span>
+            <span class="badge" data-type="PARTIAL">PULSE</span>
+          </div>
+          <h3>Детектор импульса спроса</h3>
+          <p>
+            Сравнивает соседние временные окна (60s / 30s / 15s) по ускорению объёма (&ge;1.5&times;), притоку новых
+            участников и нетто-потоку крупных игроков: <code>READY</code>, <code>WATCH</code> или <code>BLOCK</code>.
+          </p>
+          <footer><code>pulse.mjs</code> · Demand acceleration</footer>
+        </article>
+
+        <article class="panel card">
+          <div class="card-top">
+            <span class="card-idx">04</span>
+            <span class="badge" data-type="BLOCK">RISK AUDIT</span>
+          </div>
+          <h3>Аудит актива и Wash-Trade фильтр</h3>
+          <p>
+            Автоматическая проверка прав эмиссии и ограничений актива, а также отсев искусственной накрутки объёмов
+            и чрезмерной концентрации оборота в одних руках (&ge;45%).
+          </p>
+          <footer><code>solana.mjs</code> · <code>risk.mjs</code></footer>
+        </article>
+
+        <article class="panel card">
+          <div class="card-top">
+            <span class="card-idx">05</span>
+            <span class="badge" data-type="HOLD">DYNAMIC EXIT</span>
+          </div>
+          <h3>Умное сопровождение позиции</h3>
+          <p>
+            Позиция стартует со стопом &minus;8% и проверкой подтверждения спроса на 15-й минуте, затем переходит в
+            <code>TRIM</code>, возврат вложенного капитала на <code>2&times;</code> и свободный трейлинг <code>TAIL</code>.
+          </p>
+          <footer><code>exits.mjs</code> · Adaptive trailing</footer>
+        </article>
+
+        <article class="panel card">
+          <div class="card-top">
+            <span class="card-idx">06</span>
+            <span class="badge" data-type="READY">LAB &amp; REPLAY</span>
+          </div>
+          <h3>Лаборатория стратегий и Missed Moves</h3>
+          <p>
+            Параллельное сравнение <code>Dynamic</code> против таймеров <code>15m / 45m</code>, покадровый
+            <code>Exit replay</code> и 24-часовой трекинг упущенного роста <code>2&times; / 5&times; / 10&times;</code> для калибровки системы.
+          </p>
+          <footer><code>trials.mjs</code> · <code>tracker.mjs</code></footer>
+        </article>
+      </div>
+    </section>
+
+    <section class="section wrap" id="engine">
+      <div class="section-head">
+        <div>
+          <span class="mono-label">$ sora inspect --exit-plan</span>
+          <h2>4 этапа управления сделкой</h2>
+        </div>
+        <p class="section-sub">
+          Нажмите на любой этап, чтобы увидеть логику защиты капитала и разгона прибыли.
+        </p>
+      </div>
+
+      <div class="panel pipeline-panel">
+        <div class="stages" role="tablist" aria-label="Этапы выхода Dynamic">
+          <button type="button" class="stage-card active" data-stage="START" role="tab" aria-selected="true">
+            <span class="stage-head"><strong>START</strong><span class="badge" data-type="BUY">ENTRY</span></span>
+            <span class="stage-mult">1.00&times;</span>
+            <span class="stage-desc">Стоп &minus;8% · ревью спроса на 15м</span>
+          </button>
+          <button type="button" class="stage-card" data-stage="TRIM" role="tab" aria-selected="false">
+            <span class="stage-head"><strong>TRIM</strong><span class="badge" data-type="PARTIAL">20% SELL</span></span>
+            <span class="stage-mult">1.25&times;</span>
+            <span class="stage-desc">Фиксация 20% · стоп в безубыток</span>
+          </button>
+          <button type="button" class="stage-card" data-stage="RUN" role="tab" aria-selected="false">
+            <span class="stage-head"><strong>RUN</strong><span class="badge" data-type="READY">RISK FREE</span></span>
+            <span class="stage-mult">2.00&times;</span>
+            <span class="stage-desc">Возврат 100% вложенного тела</span>
+          </button>
+          <button type="button" class="stage-card" data-stage="TAIL" role="tab" aria-selected="false">
+            <span class="stage-head"><strong>TAIL</strong><span class="badge" data-type="HOLD">RUNNER</span></span>
+            <span class="stage-mult">4.00&times;+</span>
+            <span class="stage-desc">Свободный рост · трейлинг &minus;30%</span>
+          </button>
+        </div>
+
+        <div class="stage-detail" id="stageDetail">
+          <div class="stage-detail-main">
+            <span class="mono-label" id="stageDetailLabel">STAGE 01 · START</span>
+            <h3 id="stageDetailTitle">Вход на 15% свободных средств со стопом &minus;8%</h3>
+            <p id="stageDetailText">
+              При открытии позиции система проверяет свежесть котировки и активирует контроль ликвидности.
+              Если до 15-й минуты цена не достигла 1.25&times;, модуль Pulse оценивает приток нового спроса для продления удержания.
+            </p>
+          </div>
+          <div class="stage-detail-meta">
+            <div><span class="mono-label">STOP RULE</span><strong id="stageStop">&minus;8% от входа</strong></div>
+            <div><span class="mono-label">TIMER</span><strong id="stageTimer">15 min + 5m check</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section wrap" id="launch">
+      <div class="panel launch-panel">
+        <div>
+          <span class="mono-label">$ node server.mjs</span>
+          <h3>Посмотрите SORA в деле на тестовом стенде</h3>
+          <p>Открытое paper-тестирование на пулах Solana: живой терминал <code>127.0.0.1:4173</code> или режим Demo.</p>
+        </div>
+        <div class="launch-actions">
+          <a class="btn btn-primary" id="footerDesk" href="/">Открыть Paper Desk ↗</a>
+          <a class="btn btn-ghost" id="footerDemo" href="/demo">Запустить Demo</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer wrap">
+    <span class="footer-brand">
+      <svg class="sora-wordmark sora-copy" viewBox="0 0 220 40" role="img" aria-label="SORA">
+        <path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/>
+        <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
+        <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
+        <path d="M185 34 L198 7 H200 L213 34"/>
+      </svg>
+      <span>· Smart Trading System · Active Testbed: Solana Paper</span>
+    </span>
+    <span>Zero external packages · SQLite atomic ledger · <a class="link-btn" href="roadmap.html">Roadmap ↑</a></span>
+  </footer>
+</body>
+</html>

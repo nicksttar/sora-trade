@@ -1,0 +1,40 @@
+/* On tall screens the desk has the 1134 × 1540 proportions of the clip.
+   Landscape uses the available height and distributes extra width between columns. */
+:root.portrait {
+  --u: min(.08467vw, .0625dvh);
+  --gap: calc(18 * var(--u));
+  --pad: calc(18 * var(--u));
+  --side: 17.4%;
+  --inset: 1.2%;
+  --round: calc(19 * var(--u));
+}
+.portrait .desk {
+  width: calc(1134 * var(--u));
+  height: calc(1540 * var(--u));
+  grid-template-rows: 6.56% 46.62% minmax(0,1fr);
+}
+.portrait header { gap: calc(18 * var(--u)) }
+.portrait #aspect { height: 92%; align-self: end }
+.portrait h1 { font-size: calc(35 * var(--u)) }
+.portrait .brand, .portrait .account { transform: translateY(-.36em) }
+.portrait .session, .portrait .totals { font-size: calc(13.5 * var(--u)) }
+.portrait #balance { font-size: calc(52 * var(--u)) }
+.portrait .scan, .portrait .decision { top: 7%; bottom: 34% }
+.portrait .counters { height: 78% }
+.portrait .transmitter { height: 17.5%; margin-top: 6% }
+.portrait .verdict { height: 39% }
+.portrait #action { height: 33% }
+.portrait .position { height: 43% }
+.portrait .summary { margin-top: 9%; height: 14% }
+.portrait .lower { grid-template-columns: 63.3% minmax(0,1fr) }
+.portrait .market, .portrait .log, .portrait .last-market { grid-template-rows: calc(36 * var(--u)) minmax(0,1fr) }
+.portrait .chartHead .pair { font-size: 1.42em }
+.portrait #feed { margin-bottom: .15em }
+.portrait .coin { border-width: .1em }
+.portrait .panel, .portrait .position, .portrait #aspect { border-width: max(.5px, var(--u)) }
+.portrait .transmitter { border-width: calc(2 * var(--u)) }
+@media (max-aspect-ratio: 6/5) {
+  :root:not(.portrait) { --side: 18%; --inset: 1.2% }
+  :root:not(.portrait) .desk { grid-template-rows: 8% minmax(0,1.3fr) minmax(0,1fr) }
+  :root:not(.portrait) #aspect { height: min(6.6vw, 90%) }
+}
