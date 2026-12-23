@@ -84,6 +84,11 @@ test('Normal futures require all ten checks for long and short',()=>{
   assert.equal(long.checks.length,10);
   assert.equal(short.side,'SHORT');
   assert.ok(short.shortScore>=futuresPolicy.minScore);
+  const pair=futuresMarket(),tail=pair.bars5m.at(-1);
+  const forming={...tail,openTime:now-60_000,closeTime:now+239_999,close:tail.close*1.01,high:tail.close*1.01};
+  const moving=evaluateFuturesPair({...pair,bars5m:[...pair.bars5m,forming]},now);
+  assert.equal(moving.bars.at(-1).price,forming.close,'the chart shows the forming candle');
+  assert.deepEqual([moving.side,moving.longScore,moving.atr],[long.side,long.longScore,long.atr],'signals ignore it');
   const thin=evaluateFuturesPair({...futuresMarket(),spreadPct:.2},now);
   assert.equal(thin.side,'WAIT');
   assert.equal(thin.status,'BLOCK');

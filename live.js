@@ -1148,7 +1148,7 @@ function renderNormalDesk() {
   }
   const marketPair=normalPairBadge(symbol);$('marketPair').replaceChildren(marketPair);
   document.querySelector('.chartHead > span').textContent='5m · Binance PERP';
-  $('chart').title='Closed 5m Binance USDⓈ-M candles · market data only';
+  $('chart').title='5m Binance USDⓈ-M candles, the last one still forming · market data only';
   $('last').textContent=market&&Number.isFinite(market.markPrice)?priceText(market.markPrice):'—';
   const prior=signal?.bars?.at(-2),last=signal?.bars?.at(-1);
   const change=prior&&last?(last.price/prior.price-1)*100:0;
