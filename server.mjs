@@ -12,12 +12,28 @@ import {restoreBook,holdings,snapshot,checkInventory,planScan,settleScan,evaluat
 import {exitPlan} from './exits.mjs';
 import {createTrials} from './trials.mjs';
 import {pulseRules} from './pulse.mjs';
+import {createFuturesDesk} from './futures.mjs';
+import {fetchBinanceFutures} from './binance-futures.mjs';
+import {createGridDesk} from './grid.mjs';
 
 const interval = 68000;
+// Set true only when restoring the retired Solana paper mode.
+export const SOL_SCAN_ENABLED = false;
 const url = file => new URL('./'+file,import.meta.url);
 
 export function createDesk(filename, market={discover,detail,inspectMints,inspectLiquidity,inspectHolders,inspectWallets,historyBars,fetchPairs},clock=Date.now) {
   const db = new DatabaseSync(filename);
+  const futuresSource=market.normal||((now)=>fetchBinanceFutures(globalThis.fetch,now));
+  const normalDesk=createFuturesDesk(db,futuresSource,clock),gridDesk=createGridDesk(db,futuresSource,clock);
+  let futuresScanning=false;
+  async function futuresScan() {
+    if (futuresScanning) return;
+    futuresScanning=true;
+    try {
+      const snapshot=await futuresSource(clock());
+      await Promise.all([normalDesk.scan(snapshot),gridDesk.scan(snapshot)]);
+    } finally {futuresScanning=false;}
+  }
   db.exec(`
     PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS account (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
@@ -51,7 +67,8 @@ export function createDesk(filename, market={discover,detail,inspectMints,inspec
     try {
       update.run(JSON.stringify(candidate));
       for (const {decision:{event},observation} of rows) {
-        if (event) insert.run(JSON.stringify(event));
+        if (event?.type==='SHADOW_ENTRY') trials.shadow(event);
+        else if (event) insert.run(JSON.stringify(event));
         if (observation) trials.observe(observation,event);
       }
       if (watch) tracker.scan(watch);
@@ -170,7 +187,9 @@ export function createDesk(filename, market={discover,detail,inspectMints,inspec
       console.warn('Scan failed:', e.cause?.code || e.message);
     } finally { scanning=false }
   }
-  return {state,scan,lab,missed:args=>tracker.report(args,clock()),follow:()=>tracker.poll(market.fetchPairs,clock()),close:()=>db.close(),
+  return {state,scan,lab,normalState:normalDesk.state,normalScan:normalDesk.scan,normalHistory:normalDesk.history,
+    gridState:gridDesk.state,gridScan:gridDesk.scan,gridHistory:gridDesk.history,gridPause:gridDesk.pause,futuresScan,
+    normalPause:normalDesk.pause,missed:args=>tracker.report(args,clock()),follow:()=>tracker.poll(market.fetchPairs,clock()),close:()=>db.close(),
     history:()=>db.prepare('SELECT body FROM trades ORDER BY seq DESC').all().map(row=>JSON.parse(row.body)),
     pause(value) {
       commit({...book,paused:value});
@@ -183,7 +202,7 @@ const allowed = new Set(['index.html','landing.html','landing.css','landing.js',
   'wheel.js','common.js','chart.js','app.js','replay.js','missed.js']);
 const mime = {js:'text/javascript',css:'text/css',html:'text/html'};
 
-export function httpDesk(desk, port) {
+export function httpDesk(desk, port, {normalOnly=false,solScanEnabled=SOL_SCAN_ENABLED}={}) {
   return createServer((req,res)=>{
     const send=(code,body,type='application/json')=>{
       res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store',
@@ -193,13 +212,36 @@ export function httpDesk(desk, port) {
     try {
       const host = req.headers.host;
       if (host!=='127.0.0.1:'+port && host!=='localhost:'+port) return send(403,{error:'Local only'});
-      if (req.method==='POST' && ['/api/pause','/api/resume'].includes(req.url)) {
+      if (normalOnly && req.method==='GET' && req.url==='/') {
+        res.writeHead(302,{'Location':'/?mode=normal','Cache-Control':'no-store'});
+        return res.end();
+      }
+      const path=req.url.split('?')[0];
+      const disabledSolRoute=(req.method==='POST' && ['/api/pause','/api/resume'].includes(path)) ||
+        (req.method==='GET' && ['/api/state','/api/lab','/api/history'].includes(path)) ||
+        (req.method==='GET' && path==='/api/missed');
+      if (!solScanEnabled && disabledSolRoute) return send(410,{error:'This paper mode is disabled'});
+      if (req.method==='POST' && ['/api/pause','/api/resume','/api/normal/pause','/api/normal/resume',
+          '/api/grid/pause','/api/grid/resume'].includes(req.url)) {
         if (req.headers.origin!=='http://'+host || req.headers['x-nova']!=='paper') return send(403,{error:'Origin'});
-        desk.pause(req.url==='/api/pause');
-        return send(200,desk.state());
+        const grid=req.url.startsWith('/api/grid/'),normal=req.url.startsWith('/api/normal/');
+        if (grid) desk.gridPause(req.url==='/api/grid/pause');
+        else if (normal) desk.normalPause(req.url==='/api/normal/pause');
+        else desk.pause(req.url==='/api/pause');
+        return send(200,grid?desk.gridState():normal?{...desk.normalState(),grid:desk.gridState()}:desk.state());
       }
       if (req.method!=='GET') return send(405,{error:'Method'});
       if (req.url==='/api/state') return send(200,desk.state());
+      if (req.url==='/api/normal') return send(200,{...desk.normalState(),grid:desk.gridState()});
+      if (req.url==='/api/normal/history') {
+        res.setHeader('Content-Disposition','attachment; filename="nova-normal-futures-paper.json"');
+        return send(200,desk.normalHistory());
+      }
+      if (req.url==='/api/grid') return send(200,desk.gridState());
+      if (req.url==='/api/grid/history') {
+        res.setHeader('Content-Disposition','attachment; filename="nova-futures-grid-paper.json"');
+        return send(200,desk.gridHistory());
+      }
       if (req.url==='/api/lab') return send(200,desk.lab());
       if (req.url==='/api/missed' || req.url.startsWith('/api/missed?')) {
         const q=new URL(req.url,'http://'+host).searchParams;
@@ -210,14 +252,19 @@ export function httpDesk(desk, port) {
         res.setHeader('Content-Disposition','attachment; filename="nova-paper.json"');
         return send(200,desk.history());
       }
-      const path = req.url.split('?')[0];
       const key = path==='/' || path==='/demo' ? 'index.html' : path==='/landing' || path==='/landing/' ? 'landing.html' : path.slice(1);
       if (!allowed.has(key)) return send(404,{error:'Not found'});
       let content = readFileSync(url(key),'utf8');
-      if (key==='index.html' && req.url!=='/demo') {
-        content = content.replace('— Demo','— Solana Paper')
-          .replace('<script defer src="replay.js"></script>', '')
-          .replace('<script defer src="app.js"></script>', '<script defer src="missed.js"></script><script defer src="lab.js"></script><script defer src="live.js"></script>');
+      if (key==='index.html' || key==='landing.html') {
+        content=content.replace('data-sol-scan-enabled="false"','data-sol-scan-enabled="'+String(solScanEnabled)+'"');
+      }
+      if (key==='index.html') {
+        if (req.url==='/demo') {
+          content=content.replace('<title>SORA · Normal Futures Paper Desk</title>', '<title>SORA · Normal Futures Demo</title>');
+        } else {
+          content = content.replace('<script defer src="replay.js"></script>', '')
+            .replace('<script defer src="app.js"></script>', '<script defer src="missed.js"></script><script defer src="lab.js"></script><script defer src="live.js"></script>');
+        }
       }
       return send(200,content,mime[key.split('.').pop()]);
     } catch (error) {
@@ -228,21 +275,30 @@ export function httpDesk(desk, port) {
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  const port = 4173;
+  const portArg=process.argv.find(arg=>/^--port=\d+$/.test(arg));
+  const port=portArg?Number(portArg.slice(7)):4173;
+  if (port<1024 || port>65535) throw new Error('Port must be 1024–65535');
+  const normalOnly=!SOL_SCAN_ENABLED || process.argv.includes('--normal-only');
   mkdirSync(url('data/'),{recursive:true});
   const desk = createDesk(fileURLToPath(url('data/nova.sqlite')));
-  const server = httpDesk(desk,port);
+  const server = httpDesk(desk,port,{normalOnly,solScanEnabled:SOL_SCAN_ENABLED});
   server.on('error',e=>{
     console.error(e.code==='EADDRINUSE'?'Port 4173 is already in use.':e.message);
     desk.close();
     process.exitCode = 1;
   });
   server.listen(port,'127.0.0.1',()=>{
-    console.log('Nova Bot | PAPER ONLY | http://127.0.0.1:'+port+' | Ctrl+C to stop');
-    desk.scan();
-    setInterval(desk.scan,interval);
-    const follow=()=>desk.follow().catch(e=>console.warn('Price tracking:',e.message));
-    follow();
-    setInterval(follow,4000);
+    console.log('Nova Bot | NORMAL FUTURES PAPER'+
+      ' | http://127.0.0.1:'+port+' | Ctrl+C to stop');
+    if (SOL_SCAN_ENABLED && !normalOnly) {
+      desk.scan();
+      setInterval(desk.scan,interval);
+      const follow=()=>desk.follow().catch(e=>console.warn('Price tracking:',e.message));
+      follow();
+      setInterval(follow,4000);
+    }
+    const scanFutures=()=>desk.futuresScan().catch(error=>console.warn('Futures scan:',error.message));
+    scanFutures();
+    setInterval(scanFutures,15000);
   });
 }

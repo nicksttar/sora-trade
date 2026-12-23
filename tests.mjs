@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,unlinkSync,rmdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {initialBook,processTick,rank,equity,policy} from './paper.mjs';
-import {createDesk,httpDesk} from './server.mjs';
+import {initialBook,processTick,rank,equity,policy,entryAssessment} from './paper.mjs';
+import {createDesk,httpDesk,SOL_SCAN_ENABLED} from './server.mjs';
 import {poolFrom,latestSwap,candles,discover,detail} from './market.mjs';
 import {inspectMint,inspectMints,inspectHolders,inspectWallets,SPL,TOKEN_2022} from './solana.mjs';
 import {assess,inspectFlow} from './risk.mjs';
@@ -14,13 +14,15 @@ import {DatabaseSync} from 'node:sqlite';
 import {createTracker,pairPrices} from './tracker.mjs';
 import {historyBars} from './market.mjs';
 import {restoreBook,checkInventory,snapshot} from './portfolio.mjs';
+import {evaluateFuturesPair,initialFuturesBook,processFuturesMarkets,futuresEquity,futuresPolicy,leverageForScore} from './futures.mjs';
+import {futuresSymbols} from './binance-futures.mjs';
 
 const now=Date.now();
 const address=i=>'A'.repeat(38)+String(i+1).replaceAll('0','Z');
 const mintAccount=(info={},owner=SPL)=>({executable:false,owner,data:{parsed:{type:'mint',
   info:{mintAuthority:null,freezeAuthority:null,isInitialized:true,decimals:6,supply:'1000000',...info}}}});
 const pool={id:'A'.repeat(44),mint:'B'.repeat(44),name:'TEST',price:1,liquidity:30000,
-  volume:3000,change:5,buys:68,sells:40,buyers:50,created:now-600000};
+  volume:3000,change:5,buys:68,sells:40,buyers:50,created:now-1200000};
 pool.contract={...inspectMint(mintAccount()),mint:pool.mint,slot:45};
 pool.lp={id:pool.id,mint:pool.mint,status:'NA',reason:'Outside PumpSwap'};
 const otherDex=async ps=>new Map(ps.map(p=>[p.id,{...pool.lp,id:p.id,mint:p.mint}]));
@@ -29,14 +31,220 @@ const flowRows=(time=now,n=20)=>Array.from({length:n},(_,i)=>({...swap,at:time-1
   wallet:address(i),hash:'B'.repeat(44)+address(i),volume:10,quantity:10,side:i%2?'sell':'buy'}));
 const signalRows=(time=now)=>flowRows(time).map((s,i)=>({...s,at:time-7000*i,
   side:i<7 || (i>=9 && i<=12)?'buy':'sell',volume:i<3?30:i<9?15:10}));
+function earlyRows(time=now,softVolume=false) {
+  const rows=[{...swap,at:time-31000,wallet:address(900),hash:'B'.repeat(44)+address(900),
+    side:'sell',volume:5,quantity:5}];
+  for (let i=0;i<22;i++) rows.push({...swap,at:time-24450+i*450,
+    wallet:i<6?address(i):address(50+i),hash:'B'.repeat(44)+address(50+i),
+    side:i<6?'buy':'sell',volume:i<6?20:7.75,quantity:10});
+  for (let i=0;i<22;i++) {
+    const buy=i<20;
+    const volume=softVolume ? (buy?(i<2?50:70/18):40) : (buy?(i<2?50:7):13.75);
+    rows.push({...swap,at:time-9450+i*450,
+      wallet:buy?(i<6?address(i):address(100+i)):address(80+i),
+      hash:'B'.repeat(44)+address(1000+i),side:buy?'buy':'sell',volume,quantity:10});
+  }
+  return rows;
+}
+const earlyPool={...pool,name:'cc/SOL',liquidity:23600,change:40,buys:16,sells:6,buyers:14,
+  created:now-60000,contract:{...inspectMint(mintAccount({},TOKEN_2022)),mint:pool.mint,slot:45}};
+function futuresMarket({symbol='BTCUSDT',direction=1,markFactor=1,at=now}={}) {
+  const bars5m=Array.from({length:120},(_,i)=>{
+    const close=100*Math.exp(direction*.001*i),open=100*Math.exp(direction*.001*Math.max(0,i-1));
+    const volume=i>=117?200:100,quoteVolume=volume*close;
+    const closeTime=at-(119-i)*300000-10000;
+    return {openTime:closeTime-299999,closeTime,open,high:Math.max(open,close)*1.004,
+      low:Math.min(open,close)*.996,close,volume,quoteVolume,takerBuyQuoteVolume:quoteVolume*(direction>0?.65:.35)};
+  });
+  const bars15m=Array.from({length:100},(_,i)=>{
+    const close=100*Math.exp(direction*.003*i),open=100*Math.exp(direction*.003*Math.max(0,i-1));
+    const closeTime=at-(99-i)*900000-10000;
+    return {openTime:closeTime-899999,closeTime,open,high:Math.max(open,close)*1.004,
+      low:Math.min(open,close)*.996,close,volume:100,quoteVolume:100*close,takerBuyQuoteVolume:65*close};
+  });
+  const close=bars5m.at(-1).close;
+  return {symbol,asOf:at,markPrice:close*markFactor,fundingRate:.0001,nextFundingTime:at+60*60*1000,
+    quoteVolume24h:100_000_000,bid:close*.9999,ask:close*1.0001,spreadPct:.02,
+    bars5m,bars15m,openInterest:[0,1,2,3].map(i=>({time:at-(3-i)*900000,value:100+i*.2}))};
+}
 const tick=(b,price,ms)=>processTick(b,{...pool,price},{...swap,price,at:now+ms},now+ms,
   assess(pool,signalRows(now+ms),now+ms));
 
-test('rejects failed mandatory checks even if score is high',()=>{
+test('Normal futures use ten independent directional checks for long and short',()=>{
+  const long=evaluateFuturesPair(futuresMarket({direction:1}),now);
+  const short=evaluateFuturesPair(futuresMarket({symbol:'ETHUSDT',direction:-1}),now);
+  assert.equal(long.side,'LONG');
+  assert.ok(long.longScore>=futuresPolicy.minScore);
+  assert.equal(long.checks.length,10);
+  assert.equal(short.side,'SHORT');
+  assert.ok(short.shortScore>=futuresPolicy.minScore);
+  const thin=evaluateFuturesPair({...futuresMarket(),spreadPct:.2},now);
+  assert.equal(thin.side,'WAIT');
+  assert.equal(thin.status,'BLOCK');
+  assert.match(thin.reason,/Spread/);
+});
+
+test('Normal futures scan sixteen unique USDT perpetual pairs',()=>{
+  assert.equal(futuresSymbols.length,16);
+  assert.equal(new Set(futuresSymbols).size,16);
+  for (const symbol of ['ZECUSDT','HYPEUSDT','NEARUSDT','SUIUSDT','AVAXUSDT','UNIUSDT','AAVEUSDT','LTCUSDT']) {
+    assert.ok(futuresSymbols.includes(symbol),symbol+' should be in the Normal universe');
+  }
+});
+
+test('Normal futures score maps to 2x–5x and exits through partial then ATR stop',()=>{
+  assert.deepEqual([7,8,9,10].map(leverageForScore),[2,3,4,5]);
+  const book=initialFuturesBook(),first=futuresMarket();
+  const entered=processFuturesMarkets(book,[first],now);
+  assert.equal(entered.events[0].type,'LONG');
+  assert.equal(entered.events[0].leverage,leverageForScore(entered.events[0].score));
+  assert.equal(book.positions[0].riskCapPct,.5*entered.events[0].leverage);
+  assert.ok(entered.events[0].notional<=futuresPolicy.initial/100*entered.events[0].leverage*1.001);
+  assert.ok(entered.events[0].notional<=futuresPolicy.initial/100*futuresPolicy.maxGrossExposure*1.001);
+  assert.equal(book.positions.length,1);
+  const position=book.positions[0],entryCandle=position.opened;
+  assert.ok(position.stopPrice<position.entryPrice);
+  assert.ok(position.target1>position.entryPrice);
+  processFuturesMarkets(book,[{...first,asOf:now+15000}],now+15000);
+  assert.equal(book.positions.length,1);
+  assert.equal(book.positions[0].opened,entryCandle);
+
+  const partial=processFuturesMarkets(book,[{...first,asOf:now+30000,markPrice:position.target1*1.01}],now+30000);
+  assert.equal(partial.events[0].type,'PARTIAL');
+  assert.equal(book.positions[0].partial,true);
+  assert.ok(book.positions[0].qty<book.positions[0].initialQty);
+  const protectedStop=book.positions[0].stopPrice;
+  const stopped=processFuturesMarkets(book,[{...first,asOf:now+45000,markPrice:protectedStop*.999}],now+45000);
+  assert.equal(stopped.events.at(-1).type,'STOP');
+  assert.equal(book.positions.length,0);
+  assert.equal(book.wins+book.losses,1);
+});
+
+test('Normal futures stops losing papers and keeps its ledger separate',async t=>{
+  const base=futuresMarket();
+  const book=initialFuturesBook();
+  processFuturesMarkets(book,[base],now);
+  const p=book.positions[0];
+  const stopped=processFuturesMarkets(book,[{...base,asOf:now+15000,markPrice:p.stopPrice*.98}],now+15000);
+  assert.equal(stopped.events[0].type,'STOP');
+  assert.equal(book.positions.length,0);
+  assert.equal(book.losses,1);
+
+  let at=now;
+  const desk=createDesk(':memory:',{normal:async time=>({asOf:time,markets:[futuresMarket({at:time})]})},()=>at);
+  t.after(()=>desk.close());
+  await desk.normalScan();
+  assert.equal(desk.normalState().type,'LONG');
+  assert.equal(desk.state().book.cash,policy.initial);
+  assert.equal(desk.state().trades.length,0);
+  desk.normalPause(true);
+  assert.equal(desk.normalState().paused,true);
+  assert.equal(desk.state().paused,false);
+});
+
+test('cc/SOL short-window adaptive Pulse accepts the half-size EARLY_SNIPE_LITE slot',()=>{
+  const rows=earlyRows();
+  const quote={...rows.at(-1),price:1};
+  const report=assess(earlyPool,rows,now);
+  assert.equal(report.pulse.seconds,15);
+  assert.ok(report.pulse.acceleration<1.5);
+  assert.equal(report.pulse.current.buyShare>=.70,true);
+  assert.equal(report.pulse.fresh,14);
+  assert.equal(report.pulse.adaptiveShort,true);
+  assert.equal(report.pulse.status,'READY');
+  const book=initialBook();
+  const result=processTick(book,earlyPool,quote,now,report);
+  assert.equal(result.type,'BUY');
+  assert.equal(result.event.contour,'EARLY_SNIPE_LITE');
+  assert.equal(result.event.cents,375);
+  assert.equal(book.cash,4625);
+});
+
+test('Grinch/SOL Large sellers BLOCK stays unconditional across both contours',()=>{
+  const grinch={...pool,name:'Grinch/SOL',change:-1.94};
+  const report=assess(grinch,signalRows(),now);
+  report.pulse.status='BLOCK';
+  report.pulse.reason='Large sellers';
+  report.pulse.large.net=-1296.92;
+  report.pulse.large.buyers=0;
+  const result=processTick(initialBook(),grinch,swap,now,report);
+  assert.equal(result.type,'BLOCK');
+  assert.match(result.reason,/Large sellers/);
+});
+
+test('Contour A volume miss is shadowed while adaptive short-window evidence can pass',()=>{
+  const rows=earlyRows(now,true);
+  const quote={...rows.at(-1),price:1};
+  const report=assess(earlyPool,rows,now);
+  assert.ok(Math.abs(report.pulse.current.buyShare-.68)<1e-12);
+  assert.equal(report.pulse.adaptiveShort,false);
+  assert.equal(report.pulse.votes.volume,false);
+  assert.equal(entryAssessment(earlyPool,quote,now,report).reason,'EARLY_SNIPE_LITE · VOLUME');
+  const book=initialBook();
+  const result=processTick(book,earlyPool,quote,now,report);
+  assert.equal(result.type,'SHADOW');
+  assert.equal(result.event.type,'SHADOW_ENTRY');
+  assert.equal(book.cash,policy.initial);
+  assert.equal(book.position,null);
+  assert.equal(book.wins+book.losses,0);
+  const oldPool={...earlyPool,created:now-30*60*60*1000,change:50};
+  const oldRisk=assess(oldPool,earlyRows(),now);
+  assert.equal(entryAssessment(oldPool,{...earlyRows().at(-1),price:1},now,oldRisk).reason,
+    'EARLY_SNIPE_LITE · AGE');
+});
+
+test('SOFT_MISMATCH enters the Lab shadow ledger without touching fills or cash',async t=>{
+  let at=now;
+  const source={
+    discover:async()=>({pools:[{...pool}],warnings:[]}),inspectLiquidity:otherDex,
+    inspectMints:async()=>new Map([[pool.mint,pool.contract]]),
+    detail:async()=>({swap:{...signalRows(at)[0],price:1.05,at},swaps:signalRows(at),bars:[]})
+  };
+  const desk=createDesk(':memory:',source,()=>at);
+  t.after(()=>desk.close());
+  await desk.scan();
+  assert.equal(desk.state().type,'SHADOW');
+  assert.equal(desk.state().reason,'SOFT_MISMATCH');
+  assert.equal(desk.history().length,0);
+  assert.equal(desk.state().book.cash,policy.initial);
+  assert.equal(desk.lab().shadowCases.length,1);
+  assert.equal(desk.lab().shadowCases[0].reason,'SOFT_MISMATCH');
+});
+
+test('HARD_MISMATCH waits for a later confirmed swap before a real entry',()=>{
+  const book=initialBook();
+  const firstRows=signalRows(now);
+  const first={...firstRows[0],price:1.2,at:now};
+  const firstRisk=assess(pool,firstRows,now);
+  assert.equal(processTick(book,pool,first,now,firstRisk).type,'WAIT');
+  assert.equal(book.pendingMismatch[pool.mint].price,1.2);
+  const nextAt=now+1000;
+  const nextRows=signalRows(nextAt);
+  const next={...nextRows[0],price:1.21,at:nextAt};
+  const admitted=processTick(book,pool,next,nextAt,assess(pool,nextRows,nextAt));
+  assert.equal(admitted.type,'BUY');
+  assert.equal(admitted.event.contour,'MOMENTUM_CONT');
+  assert.equal(book.pendingMismatch[pool.mint],undefined);
+});
+
+test('MOMENTUM_CONT can use a verified new high on volume above the momentum cap',()=>{
+  const rows=signalRows().map((row,i)=>({...row,price:i===0?2:1,volume:i===0?30:10}));
+  const fast={...pool,change:50,price:2};
+  const report=assess(fast,rows,now);
+  assert.equal(report.flow.breakout.confirmed,true);
+  const quote={...rows[0],price:2};
+  const result=entryAssessment(fast,quote,now,report);
+  assert.equal(result.type,'READY');
+  assert.equal(result.contour,'MOMENTUM_CONT');
+});
+
+test('diagnostic scores never bypass a required pool check',()=>{
   const [good,bad]=rank([{...pool,sells:0},pool],initialBook(),now);
-  assert.equal(good.score,10);
-  assert.equal(bad.score,9);
-  assert.equal(processTick(initialBook(),bad,swap,now).type,'BLOCK');
+  assert.ok(good.score>bad.score);
+  assert.equal(bad.reason,'');
+  const missingLiquidity={...pool,liquidity:9000};
+  const report=assess(missingLiquidity,signalRows(),now);
+  assert.equal(processTick(initialBook(),missingLiquidity,swap,now,report).type,'WAIT');
 });
 
 test('rejects stale, mismatched and missing swaps',()=>{
@@ -47,7 +255,14 @@ test('rejects stale, mismatched and missing swaps',()=>{
   }
 });
 
-test('trim, trailing stop, fees, booked P&L and re-entry cooldown',()=>{
+test('hard price mismatch blocks entries but does not suppress a verified position stop',()=>{
+  const book=initialBook();
+  tick(book,1,0);
+  const stopped=processTick(book,{...pool,price:1},{...swap,price:.8,at:now+30000},now+30000);
+  assert.equal(stopped.type,'STOP');
+});
+
+test('full-size continuation slot, stake recovery, stop, fees and re-entry cooldown',()=>{
   const b=initialBook();
   const buy=tick(b,1,0).event;
   assert.equal(buy.cents,750);
@@ -55,12 +270,13 @@ test('trim, trailing stop, fees, booked P&L and re-entry cooldown',()=>{
   assert.equal(equity(b),4993);
   assert.equal(tick(b,1,0).type,'WAIT');
   assert.equal(tick(b,1.2,15000).type,'HOLD');
-  const first=tick(b,1.25,30000).event;
+  const first=tick(b,1.8,30000).event;
   assert.equal(first.type,'PARTIAL');
-  assert.equal(first.units,buy.units*.2);
-  assert.equal(first.cents,186);
-  assert.equal(tick(b,1.3,60000).type,'HOLD');
-  const final=tick(b,1.03,90000).event;
+  assert.ok(first.cents>=buy.cents);
+  assert.equal(b.position.stage,'DERISK');
+  assert.ok(b.position.stopPrice>=b.position.entry);
+  assert.equal(tick(b,1.2,60000).type,'HOLD');
+  const final=tick(b,.99,90000).event;
   assert.equal(final.type,'SELL');
   assert.equal(final.total,first.pnl+final.pnl);
   assert.equal(b.cash,5000+final.total);
@@ -81,13 +297,16 @@ test('pause prevents stops, missing pool cannot close the wrong token',()=>{
   assert.equal(b.losses,1);
   assert.ok(b.cash<5000);
 });
-test('dynamic review only runs on a fresh quote and extends when demand is growing',()=>{
+test('Dynamic keeps holding through the old 15-minute review point and weak Pulse',()=>{
   const b=initialBook();
   tick(b,1,0);
   assert.equal(processTick(b,pool,swap,now+policy.holdMs).type,'WAIT');
-  assert.equal(tick(b,1.04,policy.holdMs).reason,'Demand rising +5m');
-  assert.equal(exitPlan(b.position).deadline,now+1200000);
-  assert.equal(processTick(b,pool,{...swap,at:now+1200000},now+1200000).reason,'Review · no data');
+  assert.equal(tick(b,1.04,policy.holdMs).type,'HOLD');
+  assert.equal(exitPlan(b.position).deadline,null);
+  const weak=assess(pool,signalRows(now+1200000),now+1200000);
+  weak.pulse.status='WATCH';
+  weak.pulse.score=1;
+  assert.equal(processTick(b,pool,{...swap,at:now+1200000},now+1200000,weak).type,'HOLD');
 });
 test('a late response cannot rewind the mark or trigger a stale stop',()=>{
   const b=initialBook();
@@ -163,7 +382,7 @@ test('restart, duplicate snapshot, disconnect, pause and HTTP boundaries', async
   assert.equal(desk.history().length,1);
   const port=24173;
   const origin='http://127.0.0.1:'+port;
-  const server=httpDesk(desk,port);
+  const server=httpDesk(desk,port,{solScanEnabled:true});
   await new Promise((resolve,reject)=>server.once('error',reject).listen(port,'127.0.0.1',resolve));
   t.after(()=>server.close());
   assert.equal((await fetch(origin+'/data/nova.sqlite')).status,404);
@@ -179,11 +398,42 @@ test('restart, duplicate snapshot, disconnect, pause and HTTP boundaries', async
   const toggle=action=>fetch(origin+'/api/'+action,{method:'POST',headers:{origin,'X-Nova':'paper'}});
   assert.equal((await (await toggle('pause')).json()).paused,true);
   assert.equal((await (await toggle('resume')).json()).paused,false);
-  assert.match(await (await fetch(origin+'/')).text(),/live\.js/);
-  assert.match(await (await fetch(origin+'/demo')).text(),/replay\.js/);
+  const normal=await (await fetch(origin+'/api/normal')).json();
+  assert.equal(normal.policy.minScore,7);
+  assert.equal(normal.book.balance,policy.initial);
+  const normalToggle=action=>fetch(origin+'/api/normal/'+action,{method:'POST',headers:{origin,'X-Nova':'paper'}});
+  assert.equal((await (await normalToggle('pause')).json()).paused,true);
+  assert.equal(desk.state().paused,false);
+  assert.equal((await (await normalToggle('resume')).json()).paused,false);
+  const normalDeskHtml=await (await fetch(origin+'/')).text();
+  assert.match(normalDeskHtml,/live\.js/);
+  assert.match(normalDeskHtml,/data-market="normal" class="active" aria-pressed="true"/);
+  assert.match(await (await fetch(origin+'/live.js')).text(),/get\('mode'\)==='solana'\?'solana':'normal'/);
+  const normalDemoHtml=await (await fetch(origin+'/demo')).text();
+  assert.match(normalDemoHtml,/replay\.js/);
+  assert.match(normalDemoHtml,/<title>SORA · Normal Futures Demo<\/title>/);
   assert.match(await (await fetch(origin+'/landing')).text(),/landing\.js/);
   assert.equal((await fetch(origin+'/landing.css')).status,200);
   assert.equal((await fetch(origin+'/landing.js')).status,200);
+  const normalPort=24174,normalOrigin='http://127.0.0.1:'+normalPort;
+  const normalServer=httpDesk(desk,normalPort,{normalOnly:true});
+  await new Promise((resolve,reject)=>normalServer.once('error',reject).listen(normalPort,'127.0.0.1',resolve));
+  t.after(()=>normalServer.close());
+  const redirect=await fetch(normalOrigin+'/',{redirect:'manual'});
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get('location'),'/?mode=normal');
+  assert.equal(SOL_SCAN_ENABLED,false);
+  assert.equal((await fetch(normalOrigin+'/api/state')).status,410);
+  assert.equal((await fetch(normalOrigin+'/api/lab')).status,410);
+  assert.equal((await fetch(normalOrigin+'/api/history')).status,410);
+  assert.equal((await fetch(normalOrigin+'/api/missed?kind=SKIP')).status,410);
+  assert.equal((await fetch(normalOrigin+'/api/pause',{method:'POST',headers:{origin:normalOrigin,'X-Nova':'paper'}})).status,410);
+  assert.equal((await fetch(normalOrigin+'/api/normal')).status,200);
+  const normalOnlyHtml=await (await fetch(normalOrigin+'/?mode=normal')).text();
+  assert.match(normalOnlyHtml,/live\.js/);
+  assert.match(normalOnlyHtml,/data-sol-scan-enabled="false"/);
+  assert.doesNotMatch(normalOnlyHtml,/SOL SCAN|data-market="solana"/);
+  assert.match(await (await fetch(normalOrigin+'/demo')).text(),/<title>SORA · Normal Futures Demo<\/title>/);
 });
 
 test('mint authorities, token programs and Token-2022 extensions fail closed',()=>{
@@ -374,44 +624,44 @@ test('RPC failure prevents entry but cannot prevent a stop on an existing positi
   assert.equal(desk.state().book.position,null);
 });
 
-test('2× returns the exact stake net, 4× halves the remainder, gains reconcile on the final sale',()=>{
+test('DERISK at 1.8× retains a tail and trails its peak across 2.2× and 4×',()=>{
   const b=initialBook();
   const buy=tick(b,1,0).event;
-  const first=tick(b,1.25,120000).event;
-  const recover=tick(b,2,policy.holdMs).event;
-  assert.equal(first.cents+recover.cents,buy.cents);
-  assert.equal(b.cash,5000);
+  const first=tick(b,1.8,120000).event;
+  assert.equal(first.type,'PARTIAL');
+  assert.ok(first.cents>=buy.cents);
   assert.equal(b.wins+b.losses,0);
   const remaining=b.position.units;
-  assert.ok(remaining/buy.units>.41 && remaining/buy.units<.43);
-  assert.equal(b.position.stage,'RUN');
-  assert.equal(tick(b,2,3600000).type,'HOLD');
-  assert.equal(tick(b,1.65,3700000).type,'HOLD');
-  const tail=tick(b,4,3800000).event;
-  assert.equal(tail.units,remaining*.5);
+  assert.ok(remaining/buy.units>.35 && remaining/buy.units<.5);
+  assert.equal(b.position.stage,'DERISK');
+  assert.equal(tick(b,2.2,3600000).type,'HOLD');
   assert.equal(b.position.stage,'TAIL');
   assert.equal(exitPlan(b.position).deadline,null);
-  assert.equal(tick(b,5,3900000).type,'HOLD');
-  assert.equal(tick(b,4,4000000).type,'HOLD');
-  const last=tick(b,3.49,4100000).event;
+  assert.equal(tick(b,4,3900000).type,'HOLD');
+  const fourStop=b.position.stopPrice;
+  assert.equal(fourStop,3);
+  assert.equal(tick(b,4.1,4000000).type,'HOLD');
+  assert.ok(b.position.stopPrice>=fourStop);
+  assert.equal(tick(b,3.1,4100000).type,'HOLD');
+  const last=tick(b,2.9,4200000).event;
   assert.equal(last.type,'SELL');
   assert.equal(last.reason,'Trailing exit');
-  assert.equal(last.total,first.pnl+recover.pnl+tail.pnl+last.pnl);
+  assert.equal(last.total,first.pnl+last.pnl);
   assert.equal(last.total,b.cash-5000);
   assert.equal(b.best,last.total);
   assert.equal(b.wins,1);
-  assert.ok(Math.abs(first.units+recover.units+tail.units+last.units-buy.units)<1e-10);
+  assert.ok(Math.abs(first.units+last.units-buy.units)<1e-10);
 });
 
-test('one jump across multiple targets fills once at the sampled quote, even on timeout',()=>{
-  for (const price of [2,2.7,4,9.23]) {
+test('a single sampled quote performs at most one derisk sale and has no Dynamic timeout',()=>{
+  for (const price of [1.8,2,2.2,4,9.23]) {
     const b=initialBook();
     const buy=tick(b,1,0).event;
     const sale=tick(b,price,policy.holdMs+10).event;
     assert.equal(sale.type,'PARTIAL');
     assert.equal(sale.price,price);
     assert.ok(sale.cents>=buy.cents);
-    assert.equal(b.position.stage,price>=4?'TAIL':'RUN');
+    assert.equal(b.position.stage,price>=2.2?'TAIL':'DERISK');
     assert.ok(b.position.units>=buy.units*.36);
     assert.equal(tick(b,price,policy.holdMs+10).type,'WAIT');
     assert.equal(tick(b,price,policy.holdMs+10000).type,'HOLD');
@@ -419,11 +669,11 @@ test('one jump across multiple targets fills once at the sampled quote, even on 
   }
 });
 
-test('a wider percentage cannot lower an existing stop and stale or paused highs are ignored',()=>{
+test('tail trail stop never falls when distance widens above 4×; stale and paused highs are ignored',()=>{
   const b=initialBook();
   tick(b,1,0);
   let stop=0;
-  for (const [i,price] of [1.25,1.99,2,3.99,4,4.1].entries()) {
+  for (const [i,price] of [1.8,2.2,3.99,4,4.1].entries()) {
     tick(b,price,10000*(i+1));
     assert.ok(b.position.stopPrice>=stop);
     stop=b.position.stopPrice;
@@ -437,13 +687,12 @@ test('a wider percentage cannot lower an existing stop and stale or paused highs
   assert.equal(tick(b,stop,320000).type,'SELL');
 });
 
-test('pre-recovery inactivity runs from the last high, with new targets taking priority',()=>{
+test('no-new-high inactivity cannot close Dynamic before DERISK',()=>{
   const b=initialBook();
   tick(b,1,0);
-  tick(b,1.25,policy.holdMs);
-  assert.equal(tick(b,1.4,policy.holdMs+500000).type,'HOLD');
+  tick(b,1.4,policy.holdMs);
   assert.equal(tick(b,1.31,policy.holdMs+policy.idleMs).type,'HOLD');
-  assert.equal(tick(b,1.31,policy.holdMs+policy.idleMs+500000).reason,'No new high');
+  assert.equal(b.position.stage,'START');
 });
 
 test('legacy positions keep their original exit plan',()=>{
@@ -457,10 +706,10 @@ test('legacy positions keep their original exit plan',()=>{
 test('lab compares the same horizon including fees and never assumes future candles',()=>{
   const [rise,reverse]=scenarios(750);
   const doubled=rise.path.find(q=>q.multiple===2);
-  assert.equal(doubled.dynamic.returned,750);
-  assert.equal(doubled.dynamic.stage,'RUN');
-  assert.equal(doubled.timer15.stage,'RUN');
-  assert.equal(doubled.timer45.stage,'RUN');
+  assert.ok(doubled.dynamic.returned>=750);
+  assert.equal(doubled.dynamic.stage,'DERISK');
+  assert.equal(doubled.timer15.stage,'DERISK');
+  assert.equal(doubled.timer45.stage,'DERISK');
   const archived=comparePath(reverse.path.map(p=>({time:p.ms,price:p.multiple})),750,true);
   assert.ok(archived.at(-1).runner.pnl<archived.at(-1).legacy.pnl);
   const prices=[1,1.25,1.38,1.9,2,4,5.3,3];
@@ -492,11 +741,11 @@ test('a restart preserves the runner, price path and cash without a second recov
   const remaining=desk.state().exit.left;
   desk.close();
   desk=createDesk(filename,source);
-  assert.equal(desk.state().exit.stage,'RUN');
+  assert.equal(desk.state().exit.stage,'DERISK');
   await desk.scan();
   assert.equal(desk.history().length,2);
   assert.equal(desk.state().exit.left,remaining);
-  assert.equal(desk.state().book.cash,5000);
+  assert.equal(desk.state().book.cash,5004);
   desk.pause(true);
   price=8;at+=10000;
   await desk.scan();
@@ -505,8 +754,8 @@ test('a restart preserves the runner, price path and cash without a second recov
   await desk.scan();
   const report=desk.lab().recorded[0];
   assert.deepEqual(report.path.map(s=>s.multiple),[1,2,1.4]);
-  assert.equal(report.open,false);
-  assert.equal(report.path.at(-1).dynamic.pnl,desk.history()[0].total);
+  assert.equal(report.open,true);
+  assert.equal(report.path.at(-1).dynamic.action,'Hold');
 });
 
 test('pulse compares equal windows, deduplicates quotes and counts distinct first-time buyers',()=>{
@@ -773,17 +1022,17 @@ test('history bars reject malformed candles, deduplicate timestamps and request 
   assert.deepEqual(bars,[{at:300000,high:3,volume:5}]);
 });
 
-test('timers share a stop and targets, Dynamic reviews can repeat on buyer support',()=>{
+test('Lab timers remain separate while Dynamic ignores time and weak Pulse exits',()=>{
   const quotes=[[0,1],[15,1.1,'growth'],[20,1.12,'support'],[25,1.18,'neutral'],[44,1],[45,1.15]]
     .map(([min,price,kind])=>({price,time:min*60000,flow:{kind,end:min*60000}}));
   const path=comparePath(quotes,750);
   assert.equal(path[1].timer15.action,'Time limit');
-  assert.equal(path[1].dynamic.action,'Demand rising +5m');
-  assert.equal(path[2].dynamic.action,'Large buyers +5m');
-  assert.equal(path[3].dynamic.stage,'CLOSED');
+  assert.notEqual(path[1].dynamic.action,'Time limit');
+  assert.equal(path[2].dynamic.stage,'START');
+  assert.equal(path[3].dynamic.stage,'START');
   assert.equal(path[4].timer45.stage,'START');
   assert.equal(path[5].timer45.action,'Time limit');
-  assert.equal(path[5].dynamic.elapsed,25*60000);
+  assert.equal(path[5].dynamic.stage,'START');
   assert.equal(path[5].timer15.elapsed,15*60000);
   assert.equal(path[5].timer15.pnl,path[1].timer15.pnl);
   const old=openPosition(750,1,now);
@@ -793,7 +1042,7 @@ test('timers share a stop and targets, Dynamic reviews can repeat on buyer suppo
   assert.equal(exitPlan(old).strategy,'timer15');
 });
 
-test('early exits require independent weak observations, never override stops or capital recovery',()=>{
+test('Dynamic ignores weak Pulse; a reserve-backed large-seller BLOCK exits immediately',()=>{
   const p=openPosition(750,1,now);
   const update=(s,price,kind)=>advance(p,price,now+s*1000,{kind,end:now+s*1000});
   assert.equal(update(60,1,'selling'),null);
@@ -801,13 +1050,11 @@ test('early exits require independent weak observations, never override stops or
   assert.equal(update(125,1,'unknown'),null);
   assert.equal(update(200,1,'fading'),null);
   assert.equal(update(450,1,'fading'),null);
-  assert.equal(update(515,1,'fading').reason,'Demand faded');
-  for (const [price,reason] of [[.85,'Stop threshold'],[2,'Recover stake']]) {
-    const pos=openPosition(750,1,now);
-    advance(pos,1,now+70000,{kind:'selling',end:now+70000});
-    assert.equal(advance(pos,price,now+130000,{kind:'selling',end:now+130000}).reason,reason);
-    if (price===2) for (const s of [200,270]) assert.equal(advance(pos,2,now+s*1000,{kind:'selling',end:now+s*1000}),null);
-  }
+  const stopped=openPosition(750,1,now);
+  assert.equal(advance(stopped,.85,now+70000).reason,'Stop threshold');
+  const selling=openPosition(750,1,now);
+  const exit=advance(selling,1,now+70000,{kind:'selling',reserveDrop:true});
+  assert.equal(exit.reason,'Large sellers + reserve drop');
 });
 
 test('incomplete or unrelated samples cannot vote, fading requires falling volume, fewer buyers and sell pressure',()=>{
@@ -826,7 +1073,7 @@ test('incomplete or unrelated samples cannot vote, fading requires falling volum
   assert.equal(exitSignal(pool,swap,now,report).kind,'neutral');
 });
 
-test('trial ledger resumes the longer plan after the paper exit, missing pool, pause and restart',async t=>{
+test('trial ledger follows the Dynamic tail through missing pool, pause and restart',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'nova-trials-'));
   const filename=join(dir,'test.sqlite');
   let at=now,price=1,visible=true,selling=false,wrong=false;
@@ -846,19 +1093,18 @@ test('trial ledger resumes the longer plan after the paper exit, missing pool, p
   const step=async(m,v)=>{at=now+m*60000;price=v;await desk.scan()};
   await step(0,1);
   await step(15,1.11);
-  assert.equal(desk.state().exit.deadline,now+20*60000);
+  assert.equal(desk.state().exit.deadline,null);
   selling=true;
   await step(16,1.12);
-  assert.equal(desk.state().reason,'Large sellers 1/2');
+  assert.equal(desk.state().type,'HOLD');
+  assert.equal(desk.state().reason,'Holding to 1.8×');
   desk.close();
   desk=createDesk(filename,source,()=>at);
   await step(17,1.09);
-  assert.equal(desk.history()[0].reason,'Large sellers');
-  assert.equal(desk.state().book.position,null);
+  assert.equal(desk.state().book.position.stage,'START');
   assert.equal(desk.lab().summary.open,1);
   assert.equal(desk.lab().summary.closed,0);
   assert.equal(desk.lab().recorded[0].path.at(-1).timer45.stage,'START');
-  const cash=desk.state().book.cash;
   desk.close();
   desk=createDesk(filename,source,()=>at);
   visible=false;
@@ -869,24 +1115,25 @@ test('trial ledger resumes the longer plan after the paper exit, missing pool, p
   await step(19,.3);
   assert.equal(desk.lab().recorded[0].count,4);
   wrong=false;
+  visible=true;
   await step(25,2.2);
   await step(25,8);
   await step(28,1.4);
   const {recorded:[r],summary}=desk.lab();
   assert.equal(r.open,false);
   assert.deepEqual(r.path.map(q=>q.multiple),[1,1.11,1.12,1.09,2.2,1.4]);
-  assert.equal(r.path.at(-1).dynamic.action,'Large sellers');
+  assert.equal(r.path.at(-1).dynamic.action,'Trailing exit');
   assert.equal(r.path.at(-1).timer45.action,'Trailing exit');
   assert.equal(summary.closed,1);
   assert.equal(summary.scores.timer15.x2,1);
   assert.equal(summary.scores.timer45.x2,0);
-  assert.equal(summary.scores.dynamic.x2,1);
-  assert.equal(summary.scores.dynamic.held,17*60000);
+  assert.equal(summary.scores.dynamic.x2,0);
+  assert.equal(summary.scores.dynamic.held,28*60000);
   assert.equal(summary.scores.dynamic.net,desk.history()[0].total);
   assert.equal(summary.scores.dynamic.net,r.path.at(-1).dynamic.pnl);
   assert.equal(summary.scores.timer45.net,r.path.at(-1).timer45.pnl);
-  assert.equal(desk.history().length,2);
-  assert.equal(desk.state().book.cash,cash);
+  assert.equal(desk.history().length,3);
+  assert.equal(desk.state().book.cash,5000+desk.history()[0].total);
 });
 
 test('matched totals exclude unfinished trades, preserve drawdown and count thresholds only after full exit',()=>{
@@ -896,7 +1143,7 @@ test('matched totals exclude unfinished trades, preserve drawdown and count thre
   const {scores,closed,open}=totals([run,unfinished]);
   assert.equal(closed,1);
   assert.equal(open,1);
-  assert.equal(scores.dynamic.x10,1);
+  assert.equal(scores.dynamic.x10,0);
   assert.equal(scores.timer15.x5,1);
   assert.equal(scores.timer45.x2,0);
   assert.ok(scores.timer45.drawdown>0);
@@ -943,8 +1190,8 @@ test('two positions share cash, keep separate quotes, both stop on the same scan
   a.price=1.3;
   b.price=1.03;
   await desk.scan();
-  assert.equal(desk.history().length,3);
-  assert.deepEqual(desk.state().book.positions.map(p=>p.stage),['TRIM','START']);
+  assert.equal(desk.history().length,2);
+  assert.deepEqual(desk.state().book.positions.map(p=>p.stage),['START','START']);
   assert.equal(desk.missed({search:c.name}).rows[0].reason,'Position occupied');
   feed.now+=68000;
   a.price=.89;
@@ -1188,12 +1435,12 @@ test('RYOSHI study isolates the first withdrawal from the separate entry veto an
   assert.equal(sample.entryStatus,'BLOCK');
   assert.equal(sample.detected,1797935583786);
   assert.equal(sample.exit,1797935719698);
-  assert.equal(sample.before,1341);
-  assert.equal(sample.extra,1070);
-  assert.equal(sample.net,1695);
+  assert.equal(sample.before,720);
+  assert.equal(sample.extra,2516);
+  assert.equal(sample.net,2520);
   const shown=comparePath(quotes,buy.cents,true,sample).at(-1);
   assert.equal(shown.guarded.pnl,sample.net);
-  assert.equal(shown.guarded.returned,2411);
+  assert.equal(shown.guarded.returned,3236);
   assert.equal(shown.guarded.left,0);
   assert.ok(shown.runner.left>.22);
   assert.equal(withdrawalStudy({...buy,id:'other'},quotes,policy.maxLag),undefined);

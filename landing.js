@@ -2,15 +2,16 @@
 
 const root = document.documentElement;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const solScanEnabled=root.dataset.solScanEnabled==='true';
 
-// Market mode presets: Solana Scan (active testbed) vs Normal Market (Spot & Perps).
+// Normal Futures is active. The old Sol Scan view stays dormant behind the server flag.
 const marketPresets = {
   solana: {
-    eyebrow: 'SMART TRADING SYSTEM · ACTIVE TESTBED: SOLANA SCAN',
-    liveFallback: 'SMART ENGINE · TESTBED: SOLANA PAPER',
+    eyebrow: 'LEGACY MODE · SOLANA POOL SCAN',
+    liveFallback: 'SOL SCAN · LEGACY PAPER',
     statLabel: 'Тестовый стенд',
     statValue: '$50.00',
-    statSub: 'Solana paper',
+    statSub: 'Legacy Sol Scan paper',
     consensus: 90,
     type: 'BUY',
     tokens: [
@@ -43,84 +44,92 @@ const marketPresets = {
     ]
   },
   normal: {
-    eyebrow: 'SMART TRADING SYSTEM · MODE: NORMAL MARKET (SPOT & PERPS)',
-    liveFallback: 'SMART ENGINE · MODE: SPOT & PERPS',
-    statLabel: 'Рыночный контур',
-    statValue: 'SPOT',
-    statSub: 'Spot & Perps mode',
-    consensus: 86,
-    type: 'BUY',
+    eyebrow: 'PRIMARY MODE · BINANCE USDⓈ-M FUTURES PAPER',
+    liveFallback: 'NORMAL FUTURES · SCENARIO DEMO',
+    statLabel: 'Виртуальный баланс',
+    statValue: '$50.00',
+    statSub: 'Normal futures paper',
+    consensus: 70,
+    type: 'WAIT',
     tokens: [
-      { id: 'btc', name: 'BTC', color: '#f7931a', change: 2.4 },
-      { id: 'eth', name: 'ETH', color: '#627eea', change: 3.1 },
-      { id: 'sol', name: 'SOL', color: '#14f195', change: 5.7 },
-      { id: 'bnb', name: 'BNB', color: '#f3ba2f', change: 1.3 },
-      { id: 'avax', name: 'AVAX', color: '#e84142', change: -0.9 },
-      { id: 'link', name: 'LINK', color: '#375bd2', change: 4.2 },
-      { id: 'sui', name: 'SUI', color: '#4da2ff', change: 6.8 },
-      { id: 'arb', name: 'ARB', color: '#28a0f0', change: -1.4 }
+      { id: 'btc', name: 'BTC', color: '#f7931a', change: 0.4 },
+      { id: 'eth', name: 'ETH', color: '#627eea', change: -0.2 },
+      { id: 'sol', name: 'SOL', color: '#14f195', change: 0.8 },
+      { id: 'bnb', name: 'BNB', color: '#f3ba2f', change: 0.1 },
+      { id: 'xrp', name: 'XRP', color: '#4b84ff', change: -0.3 },
+      { id: 'doge', name: 'DOGE', color: '#c3a634', change: 0.5 },
+      { id: 'ada', name: 'ADA', color: '#2a7de1', change: -0.1 },
+      { id: 'link', name: 'LINK', color: '#375bd2', change: 0.3 },
+      { id: 'zec', name: 'ZEC', color: '#8b6cff', change: -0.4 },
+      { id: 'hype', name: 'HYPE', color: '#39c6a5', change: 0.7 },
+      { id: 'near', name: 'NEAR', color: '#00c08b', change: 0.2 },
+      { id: 'sui', name: 'SUI', color: '#6fbcf0', change: 0.6 },
+      { id: 'avax', name: 'AVAX', color: '#e84142', change: -0.5 },
+      { id: 'uni', name: 'UNI', color: '#ff007a', change: 0.2 },
+      { id: 'aave', name: 'AAVE', color: '#b6509e', change: -0.1 },
+      { id: 'ltc', name: 'LTC', color: '#345d9d', change: 0.1 }
     ],
-    // Distinct 10 warriors for Normal Market (Orderbook, Funding, OI Delta, VWAP, RSI/Div, Liquidity, CVD, Correl, ATR, Macro)
+    // Checks mirror the implemented Binance USDⓈ-M futures score.
     warriors: [
-      ['ORDERBOOK', '#5ffff8', 'M-16 14 H16 M-16 6 H6 M-16 -2 H12 M-16 -10 H-2 M-16 -18 H14'],
-      ['FUNDING', '#bf72ff', 'M0 -18 V18 M-16 -6 H16 M-14 -6 L-20 8 H-8 Z M14 -6 L8 8 H20 Z'],
-      ['OI DELTA', '#e3fa55', 'M-16 10 A18 18 0 1 1 16 10 M-9 4 A10 10 0 1 1 9 4 M0 -16 V4 M-4 -10 L0 -16 L4 -10'],
-      ['VWAP', '#ff8844', 'M-20 8 Q-8 -12 0 0 T20 -8 M-20 -12 L20 -12 M-20 14 L20 14'],
-      ['RSI DIV', '#ffbd51', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
-      ['DEPTH', '#59df7d', 'M0 -20 L17 -12 V3 Q16 15 0 21 Q-16 15 -17 3 V-12 Z M-9 2 H9 M-9 8 H5'],
-      ['CVD FLOW', '#ff396f', 'M-12 14 L-12 -8 L-18 -2 M-12 -8 L-6 -2 M4 -12 V12 L10 6 M4 12 L-2 6 M16 -14 V14'],
-      ['CORREL', '#55f4d0', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
-      ['ATR VOL', '#668aff', 'M-20 0 H-10 L-5 -14 L2 14 L8 -9 L13 0 H20'],
-      ['MACRO', '#4ad5ff', 'M0 -18 A18 18 0 1 0 .1 -18 M-18 0 H18 M0 -18 Q9 0 0 18 M0 -18 Q-9 0 0 18']
+      ['15M TREND', '#5ffff8', 'M-16 14 H16 M-16 6 H6 M-16 -2 H12 M-16 -10 H-2 M-16 -18 H14'],
+      ['5M TREND', '#bf72ff', 'M0 -18 V18 M-16 -6 H16 M-14 -6 L-20 8 H-8 Z M14 -6 L8 8 H20 Z'],
+      ['RSI 14', '#e3fa55', 'M-16 10 A18 18 0 1 1 16 10 M-9 4 A10 10 0 1 1 9 4 M0 -16 V4 M-4 -10 L0 -16 L4 -10'],
+      ['MACD', '#ff8844', 'M-20 8 Q-8 -12 0 0 T20 -8 M-20 -12 L20 -12 M-20 14 L20 14'],
+      ['VWAP 2H', '#ffbd51', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
+      ['REL VOLUME', '#59df7d', 'M0 -20 L17 -12 V3 Q16 15 0 21 Q-16 15 -17 3 V-12 Z M-9 2 H9 M-9 8 H5'],
+      ['TAKER FLOW', '#ff396f', 'M-12 14 L-12 -8 L-18 -2 M-12 -8 L-6 -2 M4 -12 V12 L10 6 M4 12 L-2 6 M16 -14 V14'],
+      ['OPEN INTEREST', '#55f4d0', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
+      ['FUNDING', '#668aff', 'M-20 0 H-10 L-5 -14 L2 14 L8 -9 L13 0 H20'],
+      ['SPREAD + TURNOVER', '#4ad5ff', 'M0 -18 A18 18 0 1 0 .1 -18 M-18 0 H18 M0 -18 Q9 0 0 18 M0 -18 Q-9 0 0 18']
     ],
     signals: [
-      { tag: 'READY', msg: 'Bid/Ask imbalance +28% · L2 wall support' },
-      { tag: 'READY', msg: 'Funding +0.008% neutral · no crowd overheat' },
-      { tag: 'BUY', msg: 'OI +4.6% on spot-led breakout' },
-      { tag: 'HOLD', msg: 'Price holding +0.8σ above session VWAP' },
-      { tag: 'READY', msg: '4h bullish RSI divergence confirmed' },
-      { tag: 'READY', msg: 'Orderbook depth $4.2M within 0.5% spread' },
-      { tag: 'BUY', msg: 'Spot CVD rising steadily across venues' },
-      { tag: 'READY', msg: 'BTC beta 0.82 · clean relative strength' },
-      { tag: 'HOLD', msg: 'ATR compression breakout · stop −2.4%' },
-      { tag: 'READY', msg: 'NY overlap liquidity active · low slippage' }
+      { tag: 'READY', msg: '15m EMA20/50 direction check · demo' },
+      { tag: 'READY', msg: '5m EMA9/21 direction check · demo' },
+      { tag: 'WAIT', msg: 'RSI14 momentum check · demo' },
+      { tag: 'READY', msg: 'MACD direction check · demo' },
+      { tag: 'READY', msg: '2h VWAP location check · demo' },
+      { tag: 'WAIT', msg: 'Relative volume check · demo' },
+      { tag: 'READY', msg: 'Taker buy ratio check · demo' },
+      { tag: 'READY', msg: 'Open interest change check · demo' },
+      { tag: 'READY', msg: 'Funding crowding filter · demo' },
+      { tag: 'READY', msg: 'Spread and 24h turnover filter · demo' }
     ],
     feed: [
-      { tag: 'BUY', pair: 'BTC/USDT', detail: '8.6/10 · CVD + VWAP · −2.4% SL' },
-      { tag: 'PARTIAL', pair: 'SOL/USDT', detail: 'TRIM +12% · stop to breakeven' },
-      { tag: 'HOLD', pair: 'ETH/USDT', detail: 'OI delta +3.8% · funding neutral' }
+      { tag: 'WAIT', pair: 'BTCUSDT', detail: 'Scenario example · not an execution' },
+      { tag: 'WAIT', pair: 'ETHUSDT', detail: 'Long and short scored independently' },
+      { tag: 'WAIT', pair: 'SOLUSDT', detail: 'Score threshold 7/10 · paper only' }
     ]
   }
 };
 
 const stagesInfo = {
-  START: {
-    label: 'STAGE 01 · START',
-    title: 'Вход на 15% свободных средств со стопом −8%',
-    text: 'При открытии позиции система проверяет свежесть котировки и активирует контроль ликвидности. Если до 15-й минуты цена не достигла 1.25×, модуль Pulse оценивает приток нового спроса для продления удержания ещё на 5 минут.',
-    stop: '−8% от входа',
-    timer: '15 min + 5m check'
+  SIGNAL: {
+    label: 'STAGE 01 · SIGNAL',
+    title: 'Вход при score от 7/10 и пройденных market guards',
+    text: 'LONG и SHORT рассчитываются отдельно по закрытым свечам 5m и 15m. Низкий оборот, широкий spread, неподходящая ATR-волатильность, крайний funding или устаревшие данные блокируют новый вход.',
+    stop: 'Минимум 7 из 10',
+    timer: 'Скан каждые 15 секунд'
   },
-  TRIM: {
-    label: 'STAGE 02 · TRIM (1.25×)',
-    title: 'Фиксация 20% позиции и перенос стопа не ниже входа',
-    text: 'При достижении 1.25× от цены входа продаётся 20% исходного объёма. Стоп подтягивается на 20% ниже максимума (и никогда не опускается ниже цены входа), защищая накопленный результат.',
-    stop: 'max(вход, −20% от пика)',
-    timer: '30m без нового максимума'
+  OPEN: {
+    label: 'STAGE 02 · OPEN',
+    title: 'Плечо 2–5× выбирается по score сигнала',
+    text: 'При 7/10 применяется 2×, при 8/10 — 3×, при 9/10 — 4×, при 10/10 — 5×. Размер позиции ограничен риском на сделку, доступной equity и лимитом суммарной экспозиции.',
+    stop: 'Начальный stop: 1.5 ATR',
+    timer: 'Не более 2 открытых позиций'
   },
-  RUN: {
-    label: 'STAGE 03 · RUN (2.00×)',
-    title: 'Полный возврат вложенной суммы в кэш',
-    text: 'На 2× продаётся ровно столько, чтобы чистая выручка от всех частичных продаж полностью вернула первоначальный размер сделки. Оставшаяся часть позиции работает без риска для тела капитала.',
-    stop: '−25% от пика',
-    timer: 'Без таймера'
+  PARTIAL: {
+    label: 'STAGE 03 · PARTIAL (+1R)',
+    title: 'На 1R закрывается половина позиции',
+    text: 'При достижении первой цели закрывается 50% объёма. Стоп остатка переносится как минимум в безубыток с поправкой на расчётные расходы paper-модели.',
+    stop: 'Не ниже fee-aware break-even',
+    timer: 'На достижении 1R'
   },
-  TAIL: {
-    label: 'STAGE 04 · TAIL (4.00×+)',
-    title: 'Захват трендовых движений без верхнего потолка',
-    text: 'На 4× фиксируется половина оставшегося объёма, а финальный хвост сопровождается широким трейлинг-стопом −30% от пика и постоянным риск-контролем до полного закрытия.',
-    stop: '−30% от пика + guard',
-    timer: 'Без таймера и потолка'
+  TRAIL: {
+    label: 'STAGE 04 · TRAIL',
+    title: 'Остаток сопровождается трейлом 2 ATR',
+    text: 'После частичной фиксации позиция может закрыться по ATR-трейлу, подтверждённому противоположному сигналу или временному лимиту. Все исполнения остаются виртуальными.',
+    stop: 'ATR trail: 2×',
+    timer: 'Максимум 24 часа'
   }
 };
 
@@ -185,8 +194,9 @@ function renderFeed(rows) {
 
 // Live state sync from local Node server (when available).
 let serverLive = null;
+let normalLive = null;
 if (location.protocol.startsWith('http')) {
-  fetch('/api/state', { cache: 'no-store' })
+  if (solScanEnabled) fetch('/api/state', { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : null))
     .then(data => {
       if (!data) return;
@@ -208,6 +218,45 @@ if (location.protocol.startsWith('http')) {
       if (activeMode === 'solana') applyMarketMode('solana');
     })
     .catch(() => {});
+
+  const syncNormal = async () => {
+    try {
+      const response = await fetch('/api/normal', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      if (!response.ok) return;
+      const data = await response.json();
+      normalLive = data;
+      const colors = data.policy?.colors || {};
+      if (Array.isArray(data.evaluated) && data.evaluated.length) {
+        marketPresets.normal.tokens = data.evaluated.map(row => {
+          const bars = row.bars || [], previous = bars.at(-2), latest = bars.at(-1);
+          return {id:row.symbol,name:row.symbol.replace('USDT',''),color:colors[row.symbol]||'#7da5ff',
+            change:previous?.price>0&&latest?.price>0?(latest.price/previous.price-1)*100:0};
+        });
+        marketPresets.normal.consensus = data.signal
+          ? Math.max(data.signal.longScore, data.signal.shortScore) * 10 : 0;
+        marketPresets.normal.type = data.type || 'WAIT';
+        marketPresets.normal.signals = (data.signal?.checks || []).map(check => ({
+          tag:check.long||check.short?'READY':'WAIT',
+          msg:check.label+': LONG '+(check.long?'pass':'—')+' · SHORT '+(check.short?'pass':'—')
+        }));
+        if (!marketPresets.normal.signals.length) marketPresets.normal.signals = [
+          {tag:'WAIT',msg:data.reason||'Waiting for complete Binance market data'}
+        ];
+        const history = data.trades || [];
+        marketPresets.normal.feed = history.slice(0,3).map(row => ({
+          tag:row.type, pair:row.symbol, detail:row.reason || 'Normal paper event'
+        }));
+        if (!marketPresets.normal.feed.length) marketPresets.normal.feed = data.evaluated.slice(0,3).map(row => ({
+          tag:row.side, pair:row.symbol, detail:Math.max(row.longScore,row.shortScore)+'/10 · '+row.reason
+        }));
+      }
+      if (Number.isFinite(data.equity)) marketPresets.normal.statValue = '$'+(data.equity/100).toFixed(2);
+      marketPresets.normal.statSub = 'Paper · '+(data.evaluated?.length||16)+' pairs';
+      if (activeMode === 'normal') applyMarketMode('normal');
+    } catch {}
+  };
+  syncNormal();
+  setInterval(syncNormal, 15000);
 }
 
 // Wheel & market-mode controller.
@@ -217,9 +266,17 @@ const txBox = document.getElementById('transmitterBox');
 const txTag = document.getElementById('txTag');
 const txModule = document.getElementById('txModule');
 const txMessage = document.getElementById('txMessage');
+if (solScanEnabled && !document.querySelector('.switch-opt[data-market="solana"]')) {
+  const solLandingButton=document.createElement('button');solLandingButton.type='button';
+  solLandingButton.className='switch-opt';solLandingButton.dataset.market='solana';
+  solLandingButton.setAttribute('aria-pressed','false');
+  const dot=document.createElement('i');dot.className='dot';
+  const label=document.createElement('span');label.textContent='SOL SCAN · LEGACY';
+  solLandingButton.append(dot,label);document.querySelector('.market-switch').append(solLandingButton);
+}
 const switchBtns = [...document.querySelectorAll('.switch-opt')];
 
-let activeMode = 'solana';
+let activeMode = 'normal';
 let paused = reduced.matches;
 let wheel = null;
 let t = 0;
@@ -255,6 +312,7 @@ function setHud(idx) {
 }
 
 function applyMarketMode(mode) {
+  if (mode==='solana'&&!solScanEnabled) return;
   if (!marketPresets[mode]) return;
   activeMode = mode;
   activeCoin = 0;
@@ -278,8 +336,10 @@ function applyMarketMode(mode) {
   if (eyebrowDot) eyebrowDot.classList.toggle('is-blue', mode === 'normal');
 
   if (statusEl) {
-    if (mode === 'solana' && serverLive) {
-      statusEl.textContent = (serverLive.paused ? 'PAUSED' : 'ONLINE') + ' · TESTBED SOLANA · ' + (serverLive.pools?.length || 0) + ' POOLS';
+    if (mode === 'normal' && normalLive?.asOf && Date.now()-normalLive.asOf<60000 && !normalLive.error) {
+      statusEl.textContent=(normalLive.paused?'PAUSED':'ONLINE')+' · NORMAL FUTURES · '+(normalLive.evaluated?.length||16)+' PAIRS';
+    } else if (mode === 'solana' && serverLive) {
+      statusEl.textContent = (serverLive.paused ? 'PAUSED' : 'ONLINE') + ' · SOL SCAN LEGACY · ' + (serverLive.pools?.length || 0) + ' POOLS';
     } else {
       statusEl.textContent = preset.liveFallback;
     }
@@ -290,6 +350,10 @@ function applyMarketMode(mode) {
     balEl.innerHTML = preset.statValue + ' <small id="statModeSub">' + preset.statSub + '</small>';
   }
 
+  const feedMode = document.getElementById('feedMode');
+  if (feedMode) feedMode.textContent = mode==='normal' && normalLive?.asOf && Date.now()-normalLive.asOf<60000 && !normalLive.error ? 'LIVE PAPER' :
+    mode==='solana' && serverLive ? 'LEGACY PAPER' : 'SCENARIO DEMO';
+
   renderFeed(preset.feed);
   setHud(0);
 }
@@ -298,7 +362,7 @@ for (const btn of switchBtns) {
   btn.addEventListener('click', () => applyMarketMode(btn.dataset.market));
 }
 
-applyMarketMode('solana');
+applyMarketMode('normal');
 
 function rebuildWheel() {
   if (!canvas || typeof createWheel !== 'function') return;

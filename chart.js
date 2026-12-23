@@ -88,8 +88,10 @@ function createChart(canvas) {
       const i = step.live ? bars.findIndex(b=>b.minute===minute) : minute - bars[0].minute;
       if (!bars[i]) continue;
       const px = x(i), bar = bars[i];
-      if (type==='BUY') {
-        tag('Buy',px, Math.min(bottom-9*u, y(bar.low)+16*u),'#078e2a');
+      if (type==='BUY' || type==='LONG' || type==='SHORT') {
+        const label=type==='SHORT'?'Short':type==='LONG'?'Long':'Buy';
+        const tone=type==='SHORT'?'#c0183d':'#078e2a';
+        tag(label,px, Math.min(bottom-9*u, y(bar.low)+16*u),tone);
       } else {
         const py = Math.max(28*u, y(bar.high)-15*u);
         tag(type==='STOP'?'Stop':type==='PARTIAL'?'Partial':'Sell',px,py-18*u,'#3166c5');

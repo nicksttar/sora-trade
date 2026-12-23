@@ -1,21 +1,29 @@
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
+const solScanEnabled=root.dataset.solScanEnabled==='true';
 const narrow = matchMedia('(max-aspect-ratio: 1/1)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let original = false;
 let paused = reduced.matches;
-let marketMode = 'solana';
+if (solScanEnabled && !document.querySelector('#marketSwitch [data-market="solana"]')) {
+  const solModeButton=document.createElement('button');solModeButton.type='button';
+  solModeButton.dataset.market='solana';solModeButton.setAttribute('aria-pressed','false');
+  const dot=document.createElement('i');solModeButton.append(dot,document.createTextNode('SOL SCAN'));
+  document.querySelector('#marketSwitch').append(solModeButton);
+}
+let activeMarket=document.querySelector('#marketSwitch button.active')?.dataset.market||'normal';
+let marketMode = solScanEnabled&&activeMarket==='solana'?'solana':'normal';
 let index = 0, elapsed = 0, time = 0;
 let wheel, chart, pointer;
 let priorTick = -1, lastFrame = 0;
 let animationFrame;
 
 const normalReasons = {
-  BUY: ['CVD rising · VWAP reclaim', 'OI +4.6% · bid wall support', '4h bull div · breakout volume'],
-  PARTIAL: ['TRIM +4.5% · stop to breakeven', 'TP1 hit · 50% size locked'],
-  SELL: ['TP2 reached · spot momentum cooling', 'Trailing stop · +5.8% locked'],
-  STOP: ['ATR stop −2.4% · risk cut', 'VWAP lost · protective exit'],
-  BLOCK: ['Funding +0.06% · crowded long', 'Thin orderbook spread · skip']
+  BUY: ['7/10 direction score · paper entry', 'VWAP and trend checks passed', 'Taker flow and open interest confirmed'],
+  PARTIAL: ['1R target reached · half closed', 'Partial exit · stop moved to break-even'],
+  SELL: ['Opposite direction confirmed · paper close', 'Trailing stop · paper exit'],
+  STOP: ['Initial stop · 1.5 ATR', 'Trailing stop · 2 ATR'],
+  BLOCK: ['Funding crowding filter · skip', 'Spread or 24h turnover filter · skip']
 };
 
 function reasonFor(type, raw, rowIndex) {
@@ -149,7 +157,7 @@ function paint(force = false) {
   $('message').textContent = signal;
   $('clock').textContent = 'Dec 16 '+timeOf(Math.floor(seconds/60))+':'+two(Math.floor(seconds%60));
   $('pairs').textContent = marketMode === 'normal'
-    ? Math.floor(142 + (seconds-7405)*.02).toLocaleString('en-US')
+    ? normalCoins.length
     : Math.floor(1964+(seconds-7405)*.117).toLocaleString('en-US');
   $('signals').textContent = Math.round((marketMode === 'normal' ? 140 : 270) + 25*Math.cos(Math.floor(time*1.6)*3.9) + 35*Math.sin(Math.floor(time*1.6)*.52));
   $('progress').style.width = (100*fraction)+'%';
@@ -169,8 +177,10 @@ function paint(force = false) {
 }
 
 function setMarketMode(mode) {
+  if (mode==='solana'&&!solScanEnabled) return;
   if (mode !== 'solana' && mode !== 'normal') return;
   marketMode = mode;
+  $('wheelTitle').textContent = mode==='normal' ? 'Wheel · 10 checks' : 'Wheel · 10 agents';
   for (const btn of document.querySelectorAll('#marketSwitch button')) {
     const active = btn.dataset.market === mode;
     btn.classList.toggle('active', active);
@@ -179,11 +189,11 @@ function setMarketMode(mode) {
   const session = document.querySelector('.session');
   if (session) {
     session.innerHTML = '<i></i><time id="clock"></time> · ' +
-      (mode === 'normal' ? 'spot & perps · normal market' : 'fresh memes · spot') +
+      (mode === 'normal' ? 'Binance USDⓈ-M · futures scenario' : 'Solana · legacy scenario') +
       ' · demo · <a id="paperLink" href="http://127.0.0.1:4173/" title="Run Start Nova.cmd first">Paper ↗</a> · <a href="landing.html">Landing</a>';
   }
   const chartSpan = document.querySelector('.chartHead > span');
-  if (chartSpan) chartSpan.textContent = mode === 'normal' ? '1m · SPOT/PERP' : '1m · SPOT';
+  if (chartSpan) chartSpan.textContent = mode === 'normal' ? '1m · DEMO PERP' : '1m · SOL DEMO';
   decision();
   paint(true);
 }
@@ -266,4 +276,5 @@ $('chart').addEventListener('pointerleave', () => {
 });
 window.addEventListener('resize',layout);
 layout();
+setMarketMode(marketMode);
 setPlaying(!paused);

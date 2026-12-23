@@ -1,12 +1,14 @@
 'use strict';
 const $ = id=>document.getElementById(id);
 const root = document.documentElement;
+const solScanEnabled=root.dataset.solScanEnabled==='true';
 const narrow = matchMedia('(max-aspect-ratio: 1/1)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-let state, wheel, chart, step, pointer;
+let state, wheel, chart, step, pointer, normalState;
+let normalPulseMinScore=0, normalPulseSelected=null;
 let original = false, down = false, pending = false, lastPaint = 0, lastScan = 0;
-let marketMode = 'solana';
-let normalBarsCache = null;
+let marketMode = solScanEnabled&&new URLSearchParams(location.search).get('mode')==='solana'?'solana':'normal';
+let normalPending=false;
 const colors = ['#19bf50','#357bf5','#f3a824','#9c50ec','#f0403c','#18aadd','#14bd9d','#ee478d'];
 const pct = n=>(n>0?'+':'')+n.toFixed(2)+'%';
 const stamp = t=>new Date(t).toISOString().slice(11,19);
@@ -27,11 +29,17 @@ function badge(pool, suffix=false) {
   return pair;
 }
 root.classList.add('paper');
-document.querySelector('.session').innerHTML = '<i></i><strong id="health">CONNECTING</strong> · Solana · <span id="clock">—</span> · GeckoTerminal · <a href="/landing">Landing</a>';
-document.querySelector('.account .label').textContent='Paper equity · USD';
+if (solScanEnabled && !document.querySelector('#marketSwitch [data-market="solana"]')) {
+  const solModeButton=document.createElement('button');solModeButton.type='button';
+  solModeButton.dataset.market='solana';solModeButton.setAttribute('aria-pressed','false');
+  const dot=document.createElement('i');solModeButton.append(dot,document.createTextNode('SOL SCAN'));
+  document.querySelector('#marketSwitch').append(solModeButton);
+}
+document.querySelector('.session').innerHTML = '<i></i><strong id="health">CONNECTING</strong> · Binance USDⓈ-M · <span id="clock">—</span> · paper only · <a href="/landing">Landing</a>';
+document.querySelector('.account .label').textContent='Normal futures equity · USD';
 $('wheelTitle').textContent='Wheel · 10 checks';
-$('wheel').setAttribute('aria-label','Screened Solana pools. Percentages show five-minute price changes.');
-document.querySelector('.market').setAttribute('aria-label','GeckoTerminal USD chart');
+  $('wheel').setAttribute('aria-label','Sixteen Binance USDⓈ-M perpetual pairs. Percentages show five-minute price changes.');
+document.querySelector('.market').setAttribute('aria-label','Binance USDⓈ-M futures chart');
 document.querySelector('.chartHead > span').textContent='1m · USD';
 document.querySelector('.logHead h2').textContent='$ tail -f paper.log';
 $('signals').previousElementSibling.textContent='5m volume';
@@ -41,7 +49,7 @@ $('passed').previousElementSibling.textContent='Shortlist';
 $('blocked').previousElementSibling.textContent='Filtered';
 $('size').previousSibling.textContent='stop ';
 $('agent').previousElementSibling.textContent='Checking';
-$('toggle').title='Pause or resume all virtual orders. Prices still update.';
+$('toggle').title='Pause or resume new entries. Open positions keep following stops and exits.';
 $('toggle').lastElementChild.textContent='connecting';
 $('toggle').disabled=true;
 const tools=node('nav',null,'tools');
@@ -49,13 +57,17 @@ const dialog = node('dialog');
 dialog.id='analysis';
 document.body.append(dialog);
 document.querySelector('.brand').after(tools);
-for (const label of ['Pools','Pulse','Risk','Lab','History']) {
-  const button = node('button',label);
+for (const label of ['Pools','Pulse','Grid','Risk','Lab','History']) {
+  const button = node('button',label==='Grid'?'Futures Grid':label);
   if (label==='Pulse') button.id='pulseButton';
   if (label==='Risk') button.id='riskButton';
   button.onclick=()=>openDetails(label);
   tools.append(button);
 }
+const helpButton=node('button','?');
+helpButton.id='helpButton';helpButton.type='button';helpButton.title='Help and project guide';
+helpButton.setAttribute('aria-label','Open the SORA project guide');
+helpButton.onclick=()=>openHelp();tools.append(helpButton);
 dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
 const reasonButton=node('button');
 reasonButton.id='reason';
@@ -281,9 +293,8 @@ function pulseView(panel) {
   if (state.book.position?.id===state.focus && state.book.position) {
     const plan=state.exit;
     panel.append(node('p',plan.strategy!=='dynamic'?'This position keeps its original exit plan.':
-      ['RUN','TAIL'].includes(plan.stage)?'Stake recovered. The trailing stop now manages the remaining units.':
-      'Dynamic · '+(plan.review || flowText(plan.flow))+
-        (plan.stage==='START'?' · Next review '+stamp(plan.deadline)+' UTC':' · Monitoring demand after trim')));
+      ['DERISK','TAIL'].includes(plan.stage)?'Stake and modeled costs recovered. The stop manages the remaining tail.':
+      'Dynamic · '+flowText(plan.flow)+' · Holding until stop, LP guard or DERISK at 1.8×'));
   }
   const explain=node('details',null,'risk-rules');
   explain.append(node('summary','How Pulse works'),
@@ -294,7 +305,9 @@ function pulseView(panel) {
     node('p','Use up to three senders with turnover ≥ '+k.leaderSize+'× the current median per sender. They must represent ≥ '+
       share(k.leaderShare)+' of volume for their vote or veto to count. Net buying ≥ '+share(k.leaderNet)+
       ' of their turnover with at least two net buyers earns one vote. Net selling ≥ '+share(-k.distribution)+' blocks entry.'),
-    node('p','Ready requires '+k.required+' of 3 votes and ≥ '+share(k.buyShare)+' buy volume. Contract, pool, risk, cooldown and quote checks still apply. The score counts conditions and does not forecast a return.'));
+    node('p','Ready requires '+k.required+' of 3 votes and ≥ '+share(k.buyShare)+' buy volume. On a 15s window, the volume vote also passes when buy volume is ≥ '+
+      share(state.policy.strategy.pulse.adaptiveBuyShare)+', new buyers are ≥ '+share(state.policy.strategy.pulse.adaptiveNewBuyerShare)+
+      ' and combined large net is positive. Contract, pool, risk, cooldown and quote checks still apply. The score is not a return forecast.'));
   if (p.seconds) {
     panel.append(node('p','Two '+p.seconds+'s windows ending '+stamp(p.end)+' UTC · '+p.previous.count+' → '+
       p.current.count+' clean swaps · '+(p.previous.excluded+p.current.excluded)+' flagged swaps excluded'));
@@ -313,7 +326,9 @@ function pulseView(panel) {
     item.append(node('span',title),node('strong',val,blocked?'red':pass?'green':'orange'),node('small',caption));
     tiles.append(item);
   }
-  tile('Volume',p.acceleration.toFixed(2)+'×',v.volume,'Target ≥ '+k.acceleration+'×');
+  tile('Volume',p.acceleration.toFixed(2)+'×',v.volume,
+    p.adaptiveShort?'15s adaptive · buy volume ≥ '+share(state.policy.strategy.pulse.adaptiveBuyShare)+
+      ' · new buyers ≥ '+share(state.policy.strategy.pulse.adaptiveNewBuyerShare):'Target ≥ '+k.acceleration+'×');
   tile('New buyers',p.fresh+' / '+c.buyers,v.buyers,'≥ '+k.freshCount+' new · ≥ '+share(k.freshShare));
   tile('Large net',netFlow(g.net),v.leaders,g.buyers+' net buyers · '+share(g.share)+' of volume',p.status==='BLOCK');
   panel.append(tiles);
@@ -373,7 +388,7 @@ function portfolioView(panel) {
   const {book:b,holdings:list,policy:k}=state;
   panel.classList.add('portfolio');
   panel.append(node('b',b.positions.length+' / '+k.slots+' active · '+b.parked.length+' unpriced · '+dollars(b.cash)+' free'),
-    node('p','Paper only · Each new entry uses '+k.allocation*100+'% of free cash. One position per mint. Times in UTC.'));
+    node('p','Paper only · Base slot '+k.allocation*100+'% of free cash. EARLY_SNIPE_LITE uses 0.5×; MOMENTUM_CONT uses 1.0×. One position per mint. Times in UTC.'));
   for (const p of list) {
     const row=node('div',null,'trade-row');
     const header=node('div',null,'lab-bar');
@@ -445,6 +460,7 @@ function renderInventory() {
 }
 
 function openDetails(label) {
+  if (marketMode==='normal') {openNormalDetails(label);return}
   const panel=node('section');
   const head=node('div',null,'modal-head');
   const exit=node('button','×');
@@ -463,7 +479,7 @@ function openDetails(label) {
   else if (label==='Pools') {
     panel.append(node('p','Snapshot '+(state.asOf?stamp(state.asOf)+' UTC':'pending')+
       ' · Pool age ≤ 24h at discovery. Open positions stay tracked. Select a row to inspect the data.'));
-    panel.append(node('p','Shortlist requires 8/10, all required checks (*), mint and applicable LP checks, and no cooldown. Entry also needs Risk, Pulse and a fresh swap.'));
+    panel.append(node('p','Entries use EARLY_SNIPE_LITE or MOMENTUM_CONT after Token contract, LP guard, Risk, Pulse and fresh-swap checks. The pool score is diagnostic; contour rules select entries. Shadow entries are listed in Lab and do not touch the paper balance.'));
     const columns=node('div',null,'pool-grid col-label');
     for (const title of ['Pool','Liquidity','Volume 5m','Δ 5m','Score']) columns.append(node('span',title));
     panel.append(columns);
@@ -487,7 +503,7 @@ function openDetails(label) {
         contractLines(checks,p.contract);
         const signal=p.signal;
         checks.append(node('p',signal?'Wallets & volume '+signal.flow+' · Pulse '+pulseScore(signal)+' · '+
-          signal.status+' · '+signal.reason:'Wallets & volume · Not sampled'));
+          (signal.contour?signal.contour+' · ':'')+signal.status+' · '+signal.reason:'Wallets & volume · Not sampled'));
         info.append(checks);
       }
       for (const check of p.checks) {
@@ -511,8 +527,8 @@ function openDetails(label) {
       for (const p of state.holdings) panel.append(node('p',p.name+' · '+
         (p.parkedAt?'Unpriced · '+p.unpriced:exitSummary(p.exit))));
     }
-    panel.append(node('p','Paper only · '+k.allocation*100+'% of free cash per entry · '+k.friction*100+
-      '% assumed costs per side · Re-entry cooldown 30 min. Lab compares Dynamic, 15 min and 45 min on new entries. Stops use sampled prices, with no guaranteed fill.'));
+    panel.append(node('p','Paper only · '+k.allocation*100+'% base slot; EARLY_SNIPE_LITE uses half and MOMENTUM_CONT uses the full slot · '+k.friction*100+
+      '% assumed costs per side · Re-entry cooldown 30 min. Lab compares Dynamic, 15 min and 45 min. Stops use sampled prices, with no guaranteed fill.'));
     panel.append(node('p','Last 100 executions · UTC. P&L on each sale is net of modeled costs. Pausing suspends all orders including exits.'));
     if (!state.trades.length) panel.append(node('p','No paper executions yet.'));
     for (const t of state.trades) {
@@ -593,7 +609,7 @@ function verdictDetail() {
   if (state.type!=='BLOCK') return state.reason;
   const pool=state.pools.find(p=>p.id===state.focus);
   const rule=pool?.checks.find(c=>c.required && !c.pass && state.reason===c.label+' '+c.value);
-  if (rule?.label==='MOMENTUM') return '5m '+pct(pool.change)+(pool.change>30?' > +30%':' ≤ 0%');
+  if (rule?.label==='MOMENTUM') return '5m '+pct(pool.change)+' · see contour limits';
   if (rule) return state.reason+' · need '+rule.target;
   if (state.reason==='Single wallet ≥45%' && state.risk?.flow?.top1)
     return 'Wallet '+share(state.risk.flow.top1)+' ≥ 45%';
@@ -681,77 +697,503 @@ function render() {
   draw(performance.now());
 }
 
+function normalCoin(symbol) {
+  const name=symbol?.replace('USDT','')||'BTC';
+  const color=normalState?.policy?.colors?.[symbol]||'#7da5ff';
+  return {id:symbol||'BTCUSDT',name,color,mint:symbol+' perpetual'};
+}
+
+function normalPairBadge(symbol) {
+  const result=badge(normalCoin(symbol));
+  result.lastChild.textContent=(symbol||'BTCUSDT').replace('USDT','/USDT')+' · PERP';
+  return result;
+}
+
+function normalWarriorsFor(signal) {
+  const checks=signal?.checks||[];
+  return normalWarriors.map((fallback,i)=>{
+    const check=checks[i];
+    if (!check) return fallback;
+    return [check.label,fallback[1],
+      'L '+(check.long?'✓':'·')+' / S '+(check.short?'✓':'·'),fallback[3]];
+  });
+}
+
+function renderNormalPulse(panel) {
+  const all=(normalState?.evaluated||[]).slice().sort((a,b)=>
+    Math.max(b.longScore,b.shortScore)-Math.max(a.longScore,a.shortScore)||a.symbol.localeCompare(b.symbol));
+  const filtered=all.filter(row=>Math.max(row.longScore,row.shortScore)>=normalPulseMinScore);
+  if (!filtered.some(row=>row.symbol===normalPulseSelected)) normalPulseSelected=null;
+  panel.append(node('p','Latest Normal scan · '+(normalState?.asOf?stamp(normalState.asOf)+' UTC':'waiting for first scan')+
+    ' · pairs sorted by best directional score · entry threshold 7/10.'));
+  const filters=node('div',null,'normal-pulse-filters');
+  for (const [threshold,label] of [[0,'All'],[5,'5/10+'],[7,'7/10+']]) {
+    const button=node('button',label,threshold===normalPulseMinScore?'active':'');
+    button.type='button';button.setAttribute('aria-pressed',String(threshold===normalPulseMinScore));
+    button.onclick=()=>{normalPulseMinScore=threshold;openNormalDetails('Pulse')};
+    filters.append(button);
+  }
+  filters.append(node('span',filtered.length+' / '+all.length+' pairs','normal-pulse-count'));
+  panel.append(filters);
+  const list=node('div',null,'normal-pulse-list');
+  if (!filtered.length) list.append(node('p',normalState?.error||normalState?.reason||
+    'No scored markets yet. Waiting for current Binance data.'));
+  for (const market of filtered) {
+    const score=Math.max(market.longScore,market.shortScore);
+    const item=node('details',null,'normal-pulse-row');
+    item.open=market.symbol===normalPulseSelected;
+    item.addEventListener('toggle',()=>{
+      if (item.open) normalPulseSelected=market.symbol;
+      else if (normalPulseSelected===market.symbol) normalPulseSelected=null;
+    });
+    const summary=node('summary',null,'normal-pulse-summary');
+    const badgeRow=node('span',null,'normal-pulse-pair');
+    badgeRow.append(normalPairBadge(market.symbol));
+    const scoreCell=node('span',null,'normal-pulse-score');
+    scoreCell.append(node('b',score+'/10'),node('small','L '+market.longScore+' · S '+market.shortScore));
+    const status=node('span',market.side||'WAIT','tag');status.dataset.type=market.side||'WAIT';
+    summary.append(badgeRow,scoreCell,status,node('span',market.reason,'normal-pulse-reason'));
+    const detail=node('div',null,'normal-pulse-detail');
+    const bars=market.bars||[];
+    const changeAt=back=>bars.length>back&&bars.at(-back-1)?.price>0
+      ? pct((bars.at(-1).price/bars.at(-back-1).price-1)*100):'—';
+    const oi=market.checks?.find(row=>row.key==='OPEN_INTEREST')?.value||'unknown';
+    const metrics=[
+      ['Mark price',Number.isFinite(market.markPrice)?priceText(market.markPrice):'—'],
+      ['5m move',changeAt(1)],['15m move',changeAt(3)],
+      ['Funding',Number.isFinite(market.fundingRate)?(market.fundingRate*100).toFixed(4)+'% / 8h':'unknown'],
+      ['Open interest',oi],['Spread',Number.isFinite(market.spreadPct)?market.spreadPct.toFixed(3)+'%':'unknown'],
+      ['24h turnover',Number.isFinite(market.quoteVolume24h)?usdValue(market.quoteVolume24h):'unknown'],
+      ['ATR',Number.isFinite(market.atrPct)?market.atrPct.toFixed(2)+'%':'unknown']
+    ];
+    const metricGrid=node('div',null,'normal-pulse-metrics');
+    for (const [label,value] of metrics) {
+      const cell=node('div');cell.append(node('small',label),node('b',value));metricGrid.append(cell);
+    }
+    detail.append(node('b',market.reason,'normal-pulse-verdict'),metricGrid);
+    const checks=node('div',null,'normal-pulse-checks');
+    const columns=node('div',null,'rule normal-rule normal-pulse-check-head');
+    columns.append(node('span','Check'),node('span','Value'),node('span','Target'),node('span','Long / short'));
+    checks.append(columns);
+    for (const check of market.checks||[]) {
+      const line=node('div',null,'rule normal-rule');
+      line.append(node('span',check.label),node('span',check.value),node('span',check.target),
+        node('span',(check.long?'L✓ ':'L· ')+(check.short?'S✓':'S·'),check.long||check.short?'green':'orange'));
+      checks.append(line);
+    }
+    detail.append(checks);
+    item.append(summary,detail);list.append(item);
+  }
+  panel.append(list);
+}
+
+function gridSvgPart(tag,attrs={},value=null) {
+  const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for (const [key,item] of Object.entries(attrs)) element.setAttribute(key,String(item));
+  if (value!=null) element.textContent=value;
+  return element;
+}
+
+function gridLiveChart(grid,preview=false) {
+  const width=760,height=260,left=86,right=710,top=22,bottom=222;
+  const span=grid.upper-grid.lower,levels=Math.max(2,Number(grid.levelCount)||4);
+  const yFor=price=>top+(grid.upper-Math.max(grid.lower,Math.min(grid.upper,price)))/span*(bottom-top);
+  const svg=gridSvgPart('svg',{viewBox:'0 0 '+width+' '+height,role:'img',
+    'aria-label':'Live '+(preview?'preview':'futures grid')+' for '+grid.symbol+', mark '+priceText(grid.lastMark)+
+      ', range '+priceText(grid.lower)+' to '+priceText(grid.upper)+', '+levels+' intervals, '+(grid.lots?.length||0)+' open lots'});
+  svg.append(gridSvgPart('rect',{x:0,y:0,width,height,rx:9,fill:'#090b13'}));
+  svg.append(gridSvgPart('rect',{x:left,y:top,width:right-left,height:bottom-top,fill:'#0d111b',stroke:'#273146'}));
+  for (let index=0;index<=levels;index++) {
+    const price=grid.lower+span*index/levels,y=yFor(price),edge=index===0||index===levels;
+    svg.append(gridSvgPart('line',{x1:left,y1:y,x2:right,y2:y,stroke:edge?'#8876a4':'#313849',
+      'stroke-width':edge?1.6:1,'stroke-dasharray':edge?'5 4':'2 4'}));
+    svg.append(gridSvgPart('text',{x:left-8,y:y+4,'text-anchor':'end',fill:edge?'#c7addf':'#8791a6',
+      'font-size':11,'font-family':'Consolas,monospace'},priceText(price)));
+  }
+  const marks=(grid.marks||[]).filter(row=>Number.isFinite(Number(row.price))).slice(-60);
+  const points=marks.map((row,index)=>{
+    const x=left+(marks.length>1?index/(marks.length-1):1)*(right-left);
+    return x.toFixed(1)+','+yFor(Number(row.price)).toFixed(1);
+  });
+  if (points.length>1) svg.append(gridSvgPart('polyline',{points:points.join(' '),fill:'none',stroke:'#8eb7ff',
+    'stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  const markY=yFor(Number(grid.lastMark));
+  svg.append(gridSvgPart('line',{x1:left,y1:markY,x2:right,y2:markY,stroke:'#8eb7ff','stroke-width':1,
+    'stroke-dasharray':'7 5',opacity:.8}));
+  svg.append(gridSvgPart('circle',{cx:right,cy:markY,r:4.5,fill:'#a9c5ff',stroke:'#090b13','stroke-width':2}));
+  for (const [index,lot] of (grid.lots||[]).entries()) {
+    const x=right-20-(index%3)*14,entryY=yFor(lot.entryPrice),targetPrice=grid.lower+grid.step*lot.targetIndex;
+    const targetY=yFor(targetPrice),color=lot.side==='LONG'?'#64e792':'#ff6684';
+    svg.append(gridSvgPart('line',{x1:x,y1:entryY,x2:x,y2:targetY,stroke:color,'stroke-width':2.5}));
+    svg.append(gridSvgPart('circle',{cx:x,cy:entryY,r:5,fill:color,stroke:'#090b13','stroke-width':1.5}));
+    const direction=targetY<entryY?-1:1,tipY=targetY;
+    svg.append(gridSvgPart('path',{d:'M '+(x-4)+' '+(tipY-direction*5)+' L '+(x+4)+' '+(tipY-direction*5)+' L '+x+' '+tipY+' Z',fill:color}));
+    svg.append(gridSvgPart('text',{x:x-8,y:entryY-7,'text-anchor':'end',fill:color,'font-size':10,
+      'font-weight':'bold','font-family':'Consolas,monospace'},lot.side==='LONG'?'L':'S'));
+  }
+  svg.append(gridSvgPart('text',{x:left,y:244,fill:'#b7a9c1','font-size':11,'font-family':'Consolas,monospace'},'LOWER'));
+  svg.append(gridSvgPart('text',{x:right,y:244,'text-anchor':'end',fill:'#b7a9c1','font-size':11,
+    'font-family':'Consolas,monospace'},'UPPER'));
+  const figure=node('figure',null,'grid-live-chart');
+  figure.append(svg,node('figcaption',(preview?'LIVE PREVIEW · no grid orders yet':'LIVE GRID · mark '+priceText(grid.lastMark)+
+    ' · updated '+stamp(grid.marks?.at(-1)?.time||Date.now()))+' · '+levels+' levels · step '+grid.stepPct.toFixed(2)+'%'+
+    (preview&&grid.previewReason?' · '+grid.previewReason:'')+' · blue=mark · green L→up · red S→down'));
+  return figure;
+}
+
+function renderGridPanel(panel) {
+  const grid=normalState?.grid,book=grid?.book,policy=grid?.policy;
+  if (!grid||!book||!policy) {
+    panel.append(node('p','Grid paper account is waiting for its first Binance scan.'));
+    return;
+  }
+  panel.append(node('p',policy.marketType+' · neutral LONG/SHORT grid · 2× paper leverage · separate account · no spot inventory or real orders. A grid starts only in a low-trend range and stops when price breaks its fixed bounds.'));
+  const controls=node('div',null,'modal-controls');
+  const pause=node('button',grid.paused?'Resume Grid':'Pause Grid');
+  pause.type='button';
+  pause.onclick=async()=>{
+    pause.disabled=true;
+    try {
+      const response=await fetch('/api/grid/'+(grid.paused?'resume':'pause'),{
+        method:'POST',headers:{'X-Nova':'paper'},signal:AbortSignal.timeout(6000)
+      });
+      if (!response.ok) throw Error('HTTP '+response.status);
+      normalState.grid=await response.json();
+      openNormalDetails('Grid');
+    } catch (error) {
+      controls.append(node('span','Grid control failed · '+error.message,'red'));
+      pause.disabled=false;
+    }
+  };
+  controls.append(pause,node('span',(grid.paused?'PAUSED · ':'RUNNING · ')+stamp(grid.asOf||Date.now())));
+  panel.append(controls);
+  panel.append(node('p','Equity '+dollars(grid.equity)+' · cash '+dollars(book.balance)+' · closed cycles '+book.wins+'W / '+book.losses+'L · '+
+    book.grids.length+' / '+policy.maxActiveGrids+' active grids · leverage '+policy.leverage+'× · margin = notional / 2 · gross cap '+policy.maxGrossExposure+'× equity'));
+  const link=node('a','Download grid paper history ↓');link.href='/api/grid/history';panel.append(link);
+  const activeTitle=node('h3','Active grids · '+book.grids.length);activeTitle.className='section-title';panel.append(activeTitle);
+  if (!book.grids.length) {
+    panel.append(node('p','No active grid right now. A live range preview shows the levels without placing paper orders.'));
+    const preview=(grid.evaluated||[]).find(row=>row.status==='READY')||
+      (grid.evaluated||[]).find(row=>Number.isFinite(row.rangePct)&&Number.isFinite(row.adx));
+    if (preview&&preview.upper>preview.lower) panel.append(gridLiveChart({...preview,lastMark:preview.markPrice,
+      marks:[{time:preview.asOf,price:preview.markPrice}],lots:[],previewReason:book.paused?'grid paused':preview.reason},true));
+  }
+  for (const row of book.grids) {
+    const metrics=grid.metrics?.[row.symbol]||{openLots:0,notional:0,margin:0,netCents:0,roiPct:0};
+    const item=node('div',null,'trade-row');
+    item.append(node('b',row.symbol+' · NEUTRAL GRID'),
+      node('p','Range '+usdValue(row.lower)+' – '+usdValue(row.upper)+' · mark '+usdValue(row.lastMark)),
+      node('p',row.levelCount+' intervals · step '+row.stepPct.toFixed(2)+'% · ADX '+row.adx.toFixed(1)+' · 15m range '+row.rangePct.toFixed(2)+'%'),
+      node('p',metrics.openLots+' open lots · notional '+usdValue(metrics.notional)+' · margin '+usdValue(metrics.margin)+' · net '+
+        signed(metrics.netCents)+' · ROI '+pct(metrics.roiPct),metrics.netCents>=0?'green':'red'));
+    item.append(gridLiveChart(row));
+    for (const lot of row.lots) {
+      item.append(node('p',lot.side+' · '+usdValue(lot.entryPrice)+' → level '+lot.targetIndex+
+        ' · '+usdValue(lot.notional)+' notional · '+lot.qty.toPrecision(6)+' contracts'));
+    }
+    panel.append(item);
+  }
+  const scanTitle=node('h3','Range scan · '+(grid.evaluated?.length||0)+' pairs');scanTitle.className='section-title';panel.append(scanTitle);
+  for (const row of grid.evaluated||[]) {
+    const item=node('div',null,'trade-row');
+    const tone=row.status==='READY'?'green':row.status==='ACTIVE'?'orange':row.status==='BLOCK'?'red':'';
+    item.append(node('b',row.symbol+' · '+row.status,tone),node('p',row.reason));
+    if (Number.isFinite(row.rangePct)&&Number.isFinite(row.adx)) item.append(node('p','Band '+usdValue(row.lower)+' – '+usdValue(row.upper)+
+      ' · width '+row.rangePct.toFixed(2)+'% · ADX '+row.adx.toFixed(1)+' · '+row.levelCount+' levels · step '+row.stepPct.toFixed(2)+'%'));
+    panel.append(item);
+  }
+  const historyTitle=node('h3','Recent grid events');historyTitle.className='section-title';panel.append(historyTitle);
+  if (!grid.trades?.length) panel.append(node('p','No grid events yet.'));
+  for (const trade of (grid.trades||[]).slice(0,8)) {
+    panel.append(node('p',new Date(trade.time).toISOString().slice(0,19).replace('T',' ')+
+      ' · '+trade.type+' · '+trade.symbol+' · '+trade.reason+
+      (trade.pnl==null?'':' · '+signed(trade.pnl)+' · total ROI '+pct(trade.roiPct||0))));
+  }
+}
+
+const guideSections=[
+  {id:'start',label:'Старт',title:'SORA — локальный futures paper-тестбенч',
+    intro:'Система получает публичные данные Binance USDⓈ-M, принимает виртуальные решения и записывает их в локальный SQLite. Реальные сделки, API-ключи и кошелёк не используются.',
+    blocks:[
+      {title:'Два независимых режима',items:[
+        'Normal Futures ищет направленные сделки LONG или SHORT по десяти проверкам.',
+        'Futures Grid ставит виртуальные LONG/SHORT циклы на уровнях в диапазоне.',
+        'У режимов отдельные paper-счета по $50: позиции, equity и статистика не смешиваются.'
+      ]},
+      {title:'Как читать результат',text:'Equity включает cash, открытый P&L и оценочные расходы закрытия. ROI позиции считается относительно расчётной маржи. Win rate и итоговая equity описывают только записанный paper-период и не доказывают будущую доходность.'}
+    ]},
+  {id:'normal',label:'Normal Futures',title:'Направленная стратегия Normal Futures',
+    intro:'Пары Binance USDT perpetual оцениваются отдельно для LONG и SHORT. Новый вход возможен при score от 7/10, свежих данных и пройденных market guards.',
+    blocks:[
+      {title:'Десять проверок',text:'Тренд EMA на 15m и 5m, RSI, MACD, VWAP, относительный объём, taker flow, open interest, funding и ликвидность. Score выбирает сторону и плечо.'},
+      {title:'Плечо и размер',text:'Score 7/10 → 2×, 8/10 → 3×, 9/10 → 4×, 10/10 → 5×. Размер позиции считается от стопа, риска и расходов; он не обязан равняться всей equity × плечо. Общий notional ограничен 5× equity.'},
+      {title:'Пример',example:'При notional $100 и плече 3× расчётная маржа — около $33.33. Движение цены на +2% даёт примерно +$2 gross P&L и около +6% ROI на маржу до комиссии, проскальзывания и funding. Плечо повторно к денежному P&L не умножается.'}
+    ]},
+  {id:'grid',label:'Futures Grid',title:'Нейтральный фьючерсный Grid',
+    intro:'Это сетка по Binance USDⓈ-M perpetual, а не покупка и хранение spot-монет. На уровнях диапазона открываются paper LONG и SHORT позиции с плечом 2×.',
+    blocks:[
+      {title:'Когда Grid запускается',text:'Диапазон строится по high/low последних 24 закрытых свечей 15m. Нужны ADX ≤22, ширина 1.6–12%, цена в центральных 70% диапазона, достаточный оборот, узкий spread и допустимый funding. Сетка делит диапазон на 4–12 уровней с шагом от 0.40%.'},
+      {title:'Пример цикла',example:'Допустим, уровни стоят через $0.50. Цена пересекает уровень $101.50 вниз — Grid открывает LONG с целью на $102.00. Если цена доходит до следующего уровня вверх, LONG закрывается. При движении вверх отдельный уровень может открыть SHORT с целью на уровень ниже.'},
+      {title:'Защита диапазона',text:'На одну пару можно открыть до двух лотов; одновременно работает до двух сеток. Выход цены за фиксированную границу закрывает оставшиеся лоты и ставит пару на часовую паузу. В живой схеме синяя линия — mark price, зелёная L — LONG с целью выше, красная S — SHORT с целью ниже.'},
+      {title:'Если активной сетки пока нет',text:'Grid ждёт подходящего режима рынка. LIVE PREVIEW показывает реальный текущий диапазон кандидата и причину фильтрации, но не создаёт позиции.'}
+    ]},
+  {id:'pnl',label:'P&L и маржа',title:'Как читать notional, маржу и ROI',
+    intro:'Notional — полная номинальная стоимость фьючерсной позиции. Маржа — расчётная сумма под позицию: notional / выбранное плечо.',
+    blocks:[
+      {title:'Формула',text:'Для линейного USDⓈ-M контракта gross P&L = изменение цены × количество контрактов × знак стороны. LONG выигрывает на росте, SHORT — на падении. ROI = net P&L / расчётная маржа × 100%.'},
+      {title:'Что вычитается',items:[
+        'Комиссия на входе и выходе: paper-модель закладывает 0.05% на сторону.',
+        'Проскальзывание: 0.02% на сторону.',
+        'Funding на времени расчёта. В paper-модели используется последняя полученная ставка, поэтому следующий settlement может отличаться.'
+      ]},
+      {title:'Пример знака',example:'На позиции LONG notional $100 движение цены −1% даёт около −$1 gross. На SHORT то же движение даёт около +$1 gross. Net P&L будет меньше/больше на комиссии, проскальзывание и funding.'}
+    ]},
+  {id:'risk',label:'Входы и выходы',title:'Стопы, фиксация и пауза',
+    intro:'Каждая стратегия управляет своими позициями и своей паузой. Пауза запрещает новые входы, но оставляет выходы уже открытых позиций активными.',
+    blocks:[
+      {title:'Normal Futures',items:[
+        'Начальный stop — 1.5 ATR.',
+        'На 1R закрывается половина позиции; стоп остатка переносится к расчётной безубыточности.',
+        'Остаток сопровождается трейлом 2 ATR; также возможен выход по обратному сигналу или через 24 часа.'
+      ]},
+      {title:'Futures Grid',text:'Лот закрывается на следующем уровне сетки. Если mark выходит за верхнюю или нижнюю границу, система закрывает оставшиеся лоты и включает cooldown на час.'},
+      {title:'Граница paper-модели',text:'Исполнение моделируется по публичному mark price с заданными расходами. Очередь лимитных ордеров и цену ликвидации биржи проект не симулирует.'}
+    ]},
+  {id:'screens',label:'Разделы экрана',title:'Где смотреть данные',
+    intro:'Верхние кнопки открывают локальные панели с текущим состоянием тестбенча.',
+    blocks:[
+      {title:'Панели',items:[
+        'Pools — десять directional checks Normal Futures для выбранной пары.',
+        'Pulse — список Normal-пар, отсортированный по оценке LONG/SHORT.',
+        'Futures Grid — диапазоны, live-схема уровней, открытые лоты, equity, пауза и журнал Grid.',
+        'Risk — текущие проверки рынка и ограничения Normal.',
+        'Positions — открытые позиции Normal; History — события его счёта.'
+      ]},
+      {title:'Файлы проекта',items:[
+        'futures.mjs — score, размер позиции и выходы Normal Futures.',
+        'grid.mjs — диапазоны, уровни, позиции и выходы Futures Grid.',
+        'server.mjs — локальный сервер, API и общий цикл сканирования.',
+        'live.js и live.css — интерфейс рабочего стола и справки.'
+      ]},
+      {title:'Запуск и хранение',text:'Запусти Start Nova.cmd или node server.mjs при Node.js 22. Paper-счета сохраняются локально в data/nova.sqlite. Сервер обновляет обе стратегии по одному общему снимку рынка каждые 15 секунд; вкладку можно закрыть, пока сервер работает.'}
+    ]}
+];
+
+function openHelp(sectionId='start') {
+  const active=guideSections.find(section=>section.id===sectionId)||guideSections[0];
+  const panel=node('section',null,'help-view'),head=node('div',null,'modal-head'),exit=node('button','×');
+  exit.setAttribute('aria-label','Close project guide');exit.onclick=()=>dialog.close();
+  const heading=node('h2','SORA · база знаний');heading.id='panelTitle';heading.dataset.panel='Help';
+  head.append(heading,exit);panel.append(head);
+  const nav=node('div',null,'help-nav');nav.setAttribute('role','group');nav.setAttribute('aria-label','Разделы справки');
+  for (const section of guideSections) {
+    const button=node('button',section.label,section.id===active.id?'active':'');
+    button.type='button';button.setAttribute('aria-pressed',String(section.id===active.id));
+    button.onclick=()=>openHelp(section.id);nav.append(button);
+  }
+  const content=node('div',null,'help-content');
+  content.append(node('h3',active.title),node('p',active.intro));
+  for (const block of active.blocks) {
+    const article=node('article',null,'help-block');
+    if (block.title) article.append(node('h4',block.title));
+    if (block.text) article.append(node('p',block.text));
+    if (block.items) {
+      const list=node('ul');
+      for (const item of block.items) list.append(node('li',item));
+      article.append(list);
+    }
+    if (block.example) {
+      const example=node('div',null,'help-example');
+      example.append(node('strong','Пример'),node('p',block.example));article.append(example);
+    }
+    content.append(article);
+  }
+  panel.append(nav,content);dialog.replaceChildren(panel);
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop=0;
+}
+
+function refreshVisibleGrid() {
+  if (!dialog.open||dialog.querySelector('#panelTitle')?.dataset.panel!=='Grid') return;
+  const old=dialog.querySelector('#gridLiveContent');
+  if (!old) return;
+  const scroll=dialog.scrollTop,next=node('div');next.id='gridLiveContent';
+  renderGridPanel(next);old.replaceWith(next);dialog.scrollTop=scroll;
+}
+
+function openNormalDetails(label) {
+  const panel=node('section'),head=node('div',null,'modal-head'),exit=node('button','×');
+  exit.setAttribute('aria-label','Close');exit.onclick=()=>dialog.close();
+  const titles={Pools:'USDT perpetuals · 10 checks',Pulse:'Normal Pulse · score-ranked pairs',Risk:'Futures risk model',
+    Grid:'Binance USDⓈ-M Futures Grid',Positions:'Normal paper positions',Lab:'Normal paper test',History:'Normal futures history'};
+  const heading=node('h2',titles[label]||'Normal futures');heading.id='panelTitle';heading.dataset.panel=label;
+  dialog.setAttribute('aria-labelledby',heading.id);head.append(heading,exit);panel.append(head);
+  const checks=normalState?.signal?.checks||[];
+  if (label==='Pulse') {
+    renderNormalPulse(panel);
+  } else if (label==='Grid') {
+    const content=node('div');content.id='gridLiveContent';renderGridPanel(content);panel.append(content);
+  } else if (label==='Pools'||label==='Risk') {
+    panel.append(node('p','Binance USDⓈ-M public data · USDT perpetuals · '+(normalState?.asOf?stamp(normalState.asOf)+' UTC':'waiting for first scan')+
+      ' · LONG and SHORT are paper decisions only. Entry threshold '+(normalState?.policy?.minScore||7)+'/10.'));
+    if (!checks.length) panel.append(node('p',normalState?.error||normalState?.reason||'Waiting for closed candle data.'));
+    for (const row of checks) {
+      const line=node('div',null,'rule normal-rule');
+      line.append(node('span',row.label),node('span',row.value),node('span',row.target),
+        node('span',(row.long?'L✓ ':'L· ')+(row.short?'S✓':'S·'),row.long||row.short?'green':'orange'));
+      panel.append(line);
+    }
+    panel.append(node('p','Liquidity and volatility gates can block an entry even when a score reaches 7/10. Missing funding, open-interest or candle data means WAIT.'));
+  } else if (label==='Positions') {
+    const positions=normalState?.book?.positions||[];
+    if (!positions.length) panel.append(node('p','No open futures paper positions.'));
+    for (const p of positions) {
+      const metrics=normalState?.positionMetrics?.[p.symbol];
+      const row=node('div',null,'trade-row');
+      row.append(node('b',p.symbol+' · '+p.side),
+        node('p','Entry '+usdValue(p.entryPrice)+' · mark '+usdValue(p.mark)+' · stop '+usdValue(p.stopPrice)),
+        node('p','Notional '+usdValue(metrics?.notional??p.qty*p.mark)+' · margin '+usdValue(metrics?.margin??0)+' · '+(p.leverage||1)+'×'),
+        node('p','Net P&L '+(metrics?signed(metrics.netCents):'—')+' · ROI on margin '+(metrics?pct(metrics.roiPct):'—')+
+          ' · realized '+signed(p.realized)));
+      panel.append(row);
+    }
+  } else if (label==='Lab') {
+    panel.append(node('p','Paper run is recording public futures market data. This live paper log is not a historical backtest.'));
+    const link=node('a','Download normal futures paper JSON ↓');link.href='/api/normal/history';panel.append(link);
+  } else {
+    const link=node('a','Download normal futures paper JSON ↓');link.href='/api/normal/history';panel.append(link);
+    const trades=normalState?.trades||[];
+    if (!trades.length) panel.append(node('p','No normal futures paper executions yet.'));
+    for (const t of trades) {
+      const row=node('div',null,'trade-row');
+      row.append(node('b',new Date(t.time).toISOString().slice(0,19).replace('T',' ')+' · '+t.type+' · '+t.symbol),
+        node('p',t.reason+' · '+usdValue(t.price)+' · '+t.qty.toPrecision(6)+' contracts'),
+        node('p','P&L '+(t.pnl==null?'—':signed(t.pnl))+' · total ROI '+(t.roiPct==null?'—':pct(t.roiPct))+
+          ' · score '+(t.score||'—')+'/10'));
+      panel.append(row);
+    }
+  }
+  dialog.replaceChildren(panel);if (!dialog.open) dialog.showModal();dialog.scrollTop=0;
+}
+
 function renderNormalDesk() {
-  const lead = normalCoins[0];
-  const nowMin = Math.floor(Date.now()/60000);
-  if (!normalBarsCache) normalBarsCache = buildNormalBars(lead.entry, nowMin, 47);
-  const bars = normalBarsCache;
-  const last = bars.at(-1);
-  const sl = +(lead.entry * .976).toFixed(2);
-  const tp = +(lead.entry * 1.045).toFixed(2);
+  const data=normalState,markets=data?.markets||[],evaluated=data?.evaluated||[];
+  const signal=data?.signal||evaluated[0],symbol=signal?.symbol||data?.focus||'BTCUSDT';
+  const market=markets.find(row=>row.symbol===symbol);
+  const position=data?.book?.positions?.find(row=>row.symbol===symbol);
+  const positions=data?.book?.positions||[];
+  const eq=data?.equity??5000,closed=(data?.book?.wins||0)+(data?.book?.losses||0);
+  const stale=!data?.asOf || Date.now()-data.asOf>45000 || !!data.error;
+  const health=data?.error?'OFFLINE':stale?'CONNECTING':data.warnings?.length?'LIMITED':'PAPER';
+  const indicatorRows=signal?.checks||[];
+  const colors=data?.policy?.colors||{};
+  const tokens=evaluated.map(row=>{
+    const bars=row.bars||[],prior=bars.at(-2),last=bars.at(-1);
+    return {id:row.symbol,name:row.symbol.replace('USDT',''),
+      color:colors[row.symbol]||'#7da5ff',
+      change:prior?.price>0&&last?.price>0?(last.price/prior.price-1)*100:undefined};
+  });
+  if (!tokens.length) tokens.push(normalCoin('BTCUSDT'));
+  const tokenIndex=Math.max(0,tokens.findIndex(row=>row.id===symbol));
+  const bars=(signal?.bars||[]).slice(-47).map(bar=>({...bar}));
+  // Use two independently smoothed chart lines; entry signals use their own closed-candle EMAs.
+  let fast,slow;
+  for (const bar of bars) {bar.fast=fast=fast==null?bar.price:fast+.25*(bar.price-fast);bar.slow=slow=slow==null?bar.price:slow+.105*(bar.price-slow)}
 
-  document.querySelector('.session').innerHTML = '<i></i><strong id="health">NORMAL</strong> · Spot &amp; Perps · <span id="clock">'+stamp(Date.now())+' UTC</span> · Preview · <a href="/landing">Landing</a>';
-  $('pairs').previousElementSibling.textContent='USDT pairs';
-  $('signals').previousElementSibling.textContent='24h volume';
-  $('consensus').previousElementSibling.textContent='Market score';
-  $('pairs').textContent = '148';
-  $('signals').textContent = '$1.8B';
-  $('passed').textContent = '18';
-  $('blocked').textContent = '6';
-  $('consensus').textContent = '8.6/10';
-  $('action').textContent = 'BUY';
-  $('action').dataset.type = 'BUY';
-  $('symbol').replaceChildren(badge({id:lead.id,name:lead.name,color:lead.color,mint:'Spot & Perps'}));
-  reasonButton.textContent = 'CVD rising · VWAP reclaim';
-  reasonButton.title = 'Normal Market Preview · Switch back to SOL SCAN for live paper orders';
-  $('empty').hidden = true;
-  $('open').hidden = false;
-  $('open').parentNode.classList.add('active');
-  $('held').replaceChildren(badge({id:lead.id,name:lead.name,color:lead.color,mint:'BTC/USDT'}));
-  $('entry').textContent = priceText(lead.entry);
-  $('size').textContent = priceText(sl);
-  const gain = (last.price/lead.entry-1)*100;
-  $('pnl').textContent = pct(gain);
-  $('pnl').className = gain>=0?'green':'red';
-  $('progress').style.width = '64%';
-  const mp = badge({id:lead.id,name:lead.name,color:lead.color,mint:'BTC/USDT'});
-  mp.lastChild.textContent = lead.name+'/USDT';
-  $('marketPair').replaceChildren(mp);
-  document.querySelector('.chartHead > span').textContent = '1m · SPOT/PERP';
-  $('last').textContent = priceText(last.price);
-  $('change').textContent = pct((last.price/bars.at(-2).price-1)*100)+' 1m';
-  $('change').className = last.price>=bars.at(-2).price?'green':'red';
-  $('status').textContent = 'HOLDING';
-  $('status').classList.add('long');
-
-  const levels = [[1,'ENTRY','#dacfd5'],[sl/lead.entry,'SL','#ff4569'],[tp/lead.entry,'TP','#abf6ae']];
-  chart(bars,{live:true,levels,holding:true,trade:{coin:lead.id,entry:lead.entry},rows:[[nowMin-12,'BUY',lead.id,0]]},0,pointer);
-
-  const feedRows = [
-    ['BUY', 'BTC', 'CVD rising · VWAP reclaim · SL −2.4%', 'size 15%'],
-    ['PARTIAL', 'SOL', 'TRIM +4.5% · stop to breakeven', '+$4.12'],
-    ['HOLD', 'ETH', 'OI delta +3.8% · funding neutral', '+2.14%'],
-    ['BLOCK', 'AVAX', 'Funding +0.06% · crowded long', 'skip'],
-    ['HOLD', 'SUI', '4h bull div · depth $4.2M ok', '8.4/10']
-  ];
-  $('count').textContent = 'preview';
-  $('feed').replaceChildren(...feedRows.map(([type, sym, note, res])=>{
-    const c = normalCoins.find(x=>x.name===sym) || lead;
-    const li = node('li');
-    li.dataset.type = type;
-    const line = node('div',null,'line');
-    line.append(node('time',stamp(Date.now()).slice(0,5)), node('span',type,'tag'), badge({id:c.id,name:c.name,color:c.color,mint:sym+'/USDT'}), node('span',res,'result'));
-    li.append(line, node('div','↳ '+note,'detail'));
-    return li;
-  }));
-
-  step = {live:true,type:'BUY',index:1,tokens:normalCoins,coin:0,consensus:86,holding:true,warriors:normalWarriors};
+  document.querySelector('.session').innerHTML='<i></i><strong id="health">'+health+'</strong> · Binance USDⓈ-M · '+
+    (data?.paused?'PAUSED · ':'')+'<span id="clock">'+(data?.asOf?stamp(data.asOf)+' UTC':'—')+'</span> · paper only · <a href="/landing">Landing</a>';
+  document.querySelector('.account .label').textContent='Normal futures equity · USD';
+  $('multiple').nextSibling.textContent=' from $50 · ';
+  $('trades').nextSibling.textContent=' closed · ';
+  $('wins').nextSibling.textContent=' / ';
+  $('pairs').previousElementSibling.textContent='Perp pairs';$('signals').previousElementSibling.textContent='24h turnover';
+  $('passed').previousElementSibling.textContent='Ready';$('blocked').previousElementSibling.textContent='Filtered';
+  $('consensus').previousElementSibling.textContent='Top score';
+  $('pairs').textContent=evaluated.length||'—';
+  $('signals').textContent=market?usdValue(market.quoteVolume24h):'—';
+  $('passed').textContent=evaluated.filter(row=>row.side!=='WAIT').length;
+  $('blocked').textContent=evaluated.filter(row=>row.status==='BLOCK').length;
+  $('consensus').textContent=signal?Math.max(signal.longScore,signal.shortScore)+'/10':'—';
+  $('balance').textContent=dollars(eq);$('balance').className=eq<(data?.policy?.initial||5000)?'red':'green';
+  $('balance').title='Balance '+dollars(data?.book?.balance||5000)+' · '+positions.length+' open · fees '+((data?.policy?.feeRate||.0005)*100).toFixed(3)+'%/side';
+  $('trades').textContent=closed;$('wins').textContent=(data?.book?.wins||0)+'W';$('losses').textContent=(data?.book?.losses||0)+'L';
+  $('multiple').textContent=$('growth').textContent=(eq/(data?.policy?.initial||5000)).toFixed(2)+'×';
+  $('rate').textContent=closed?Math.round((data.book.wins/closed)*100)+'%':'—';
+  $('best').textContent=data?.book?.best?signed(data.book.best):'—';
+  $('action').textContent=data?.type||'WAIT';$('action').dataset.type=data?.type||'WAIT';
+  $('symbol').replaceChildren(normalPairBadge(symbol));
+  reasonButton.textContent=signal?Math.max(signal.longScore,signal.shortScore)+'/10 · '+signal.reason:'Waiting for market data';
+  reasonButton.title='Open the ten Normal Futures indicator checks';
+  reasonButton.onclick=()=>openNormalDetails('Pools');
+  $('empty').hidden=!!position;$('open').hidden=!position;
+  $('open').parentNode.classList.toggle('active',!!position);
+  $('open').parentNode.classList.add('normal');
+  $('empty').replaceChildren(node('span',data?.error?'feed unavailable':'flat'),
+    node('small',data?.error||data?.reason||'Waiting for 7/10 directional confirmation'));
+  const positionHeading=document.querySelector('.position h3'),positionLink=positionHeading.querySelector('button');
+  if (positionLink) positionLink.textContent=positions.length+' open · 2–5× score based';
+  else positionHeading.textContent=positions.length+' open · 2–5× score based';
+  $('open').parentNode.title=position?position.side+' · '+position.symbol+' · stop '+usdValue(position.stopPrice):'';
+  inventory.hidden=true;
+  $('size').previousSibling.textContent='notional / margin ';
+  if (position) {
+    const metrics=data?.positionMetrics?.[position.symbol];
+    $('held').replaceChildren(normalPairBadge(position.symbol));$('entry').textContent=priceText(position.entryPrice);
+    $('size').textContent=metrics?usdValue(metrics.notional)+' / '+usdValue(metrics.margin)+' · '+metrics.leverage+'×':'—';
+    $('pnl').textContent=metrics?signed(metrics.netCents)+' · '+pct(metrics.roiPct)+' ROI':'—';
+    $('pnl').className=metrics&&metrics.netCents>=0?'green':'red';
+    $('progress').style.width=Math.max(0,Math.min(100,50+(metrics?.roiPct||0)))+'%';
+  }
+  const marketPair=normalPairBadge(symbol);$('marketPair').replaceChildren(marketPair);
+  document.querySelector('.chartHead > span').textContent='5m · Binance PERP';
+  $('chart').title='Closed 5m Binance USDⓈ-M candles · market data only';
+  $('last').textContent=market&&Number.isFinite(market.markPrice)?priceText(market.markPrice):'—';
+  const prior=signal?.bars?.at(-2),last=signal?.bars?.at(-1);
+  const change=prior&&last?(last.price/prior.price-1)*100:0;
+  $('change').textContent=prior?pct(change)+' 5m':'';$('change').className=change>=0?'green':'red';
+  $('status').textContent=stale?'STALE':position?.side||'FLAT';
+  $('status').classList.toggle('long',position?.side==='LONG');$('status').classList.toggle('short',position?.side==='SHORT');
+  if (bars.length>1) {
+    const levels=position?[[1,'ENTRY','#dacfd5'],[position.target1/position.entryPrice,'TP1','#abf6ae'],
+      [position.stopPrice/position.entryPrice,'SL','#ff4569']]:[];
+    const rows=(data?.trades||[]).filter(row=>row.symbol===symbol).map(row=>[
+      Math.floor((row.time||0)/60_000),row.type,
+      symbol,row.pnl||0]);
+    chart(bars,{live:true,type:data?.type||'WAIT',levels,holding:!!position,
+      trade:{coin:symbol,entry:position?.entryPrice||last.price},rows},0,pointer);
+  } else {
+    const ctx=$('chart').getContext('2d');ctx.clearRect(0,0,$('chart').width,$('chart').height);
+  }
+  step={live:true,type:data?.type||'WAIT',index:0,tokens,coin:tokenIndex,
+    consensus:signal?Math.max(signal.longScore,signal.shortScore)*10:0,holding:!!position,
+    warriors:normalWarriorsFor(signal)};
+  $('agent').parentNode.style.setProperty('--signal',normalWarriors[0][1]);
+  $('agent').textContent=indicatorRows[0]?.label||'BINANCE';
+  $('message').textContent=indicatorRows[0]?
+    (indicatorRows[0].long?'Long pass · ':'Long · ')+(indicatorRows[0].short?'Short pass':'Short · '):
+    data?.error||'Waiting for public futures data';
+  $('feed').replaceChildren();
+  const feed=[...(data?.trades||[]).slice(0,7)];
+  if (!feed.length) $('feed').append(node('li','No normal paper executions yet. The feed uses public data only.','placeholder'));
+  for (const trade of feed) {
+    const li=node('li');li.dataset.type=trade.type;
+    const line=node('div',null,'line');
+    line.append(node('time',stamp(trade.time)),node('span',trade.type,'tag'),normalPairBadge(trade.symbol),
+      node('span',trade.pnl==null?'score '+(trade.score||'—')+'/10':signed(trade.pnl),'result'));
+    li.append(line,node('div','↳ '+trade.reason,'detail'));$('feed').append(li);
+  }
+  $('count').textContent=(data?.source||'Binance public feed')+(data?.scanning?' · scanning':'');
+  $('toggle').disabled=normalPending||!data;
+  $('toggle').lastElementChild.textContent=normalPending?'updating':data?.paused?'resume paper':'pause paper';
+  $('toggle').setAttribute('aria-pressed',String(!!data?.paused));
   draw(performance.now());
 }
 
 function setMarketMode(mode) {
+  if (mode==='solana'&&!solScanEnabled) return;
   if (mode !== 'solana' && mode !== 'normal') return;
   marketMode = mode;
+  lastScan=performance.now();
   for (const b of document.querySelectorAll('#marketSwitch button')) {
     const active = b.dataset.market === mode;
     b.classList.toggle('active', active);
@@ -759,9 +1201,14 @@ function setMarketMode(mode) {
   }
   if (mode === 'normal') {
     renderNormalDesk();
+    refreshNormal();
     return;
   }
   document.querySelector('.session').innerHTML = '<i></i><strong id="health">CONNECTING</strong> · Solana · <span id="clock">—</span> · GeckoTerminal · <a href="/landing">Landing</a>';
+  document.querySelector('.account .label').textContent='Paper equity · USD';
+  $('open').parentNode.classList.remove('normal');$('status').classList.remove('short');
+  $('size').previousSibling.textContent='stop ';
+  reasonButton.onclick=()=>openDetails(reasonButton.dataset.panel || 'Pools');
   $('pairs').previousElementSibling.textContent='SOL pools';
   $('signals').previousElementSibling.textContent='5m volume';
   $('consensus').previousElementSibling.textContent='Pool score';
@@ -775,7 +1222,7 @@ for (const b of document.querySelectorAll('#marketSwitch button')) {
 function draw(now) {
   const agent=Math.floor(now/2600)%10;
   if (marketMode==='normal') {
-    const [name,color,signal]=normalWarriors[agent];
+    const [name,color,signal]=(step?.warriors||normalWarriors)[agent];
     $('agent').parentNode.style.setProperty('--signal',color);
     $('agent').textContent=name;
     $('message').textContent=signal;
@@ -807,6 +1254,7 @@ function layout() {
 }
 
 async function refresh(action) {
+  if (marketMode==='normal') return refreshNormal(action);
   if (pending) return;
   pending=true;
   const change=action==='pause' || action==='resume';
@@ -841,7 +1289,29 @@ async function refresh(action) {
     if (marketMode==='solana') health();
   }
 }
-$('toggle').onclick=()=>refresh(state.paused?'resume':'pause');
+async function refreshNormal(action) {
+  if (normalPending) return;
+  normalPending=true;
+  if (action) $('toggle').disabled=true;
+  try {
+    const change=action==='pause'||action==='resume';
+    const res=await fetch('/api/normal'+(change?'/'+action:''),{
+      method:change?'POST':'GET',headers:{'X-Nova':'paper'},signal:AbortSignal.timeout(6000)
+    });
+    if (!res.ok) throw Error('HTTP '+res.status);
+    normalState=await res.json();
+  } catch (error) {
+    normalState={...(normalState||{}),asOf:normalState?.asOf||0,error:'Normal feed unavailable · '+error.message,
+      reason:'Waiting for Binance public data',markets:normalState?.markets||[],evaluated:normalState?.evaluated||[],
+      trades:normalState?.trades||[],book:normalState?.book||{balance:5000,wins:0,losses:0,best:0,positions:[]},equity:normalState?.equity||5000};
+  } finally {
+    normalPending=false;
+    if (marketMode==='normal') {renderNormalDesk();refreshVisibleGrid();}
+  }
+}
+$('toggle').onclick=()=>marketMode==='normal'
+  ? refreshNormal(normalState?.paused?'resume':'pause')
+  : refresh(state.paused?'resume':'pause');
 $('aspect').onclick=()=>{original=!original;layout()};
 document.addEventListener('keydown',e=>{
   if (!dialog.open && e.code==='KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) $('aspect').click();
@@ -850,6 +1320,7 @@ $('chart').onpointermove=e=>{pointer={x:e.offsetX};if(marketMode==='normal') ren
 $('chart').onpointerleave=()=>{pointer=null;if(marketMode==='normal') renderNormalDesk();else if(state) graph()};
 window.addEventListener('resize',layout);
 layout();
-refresh();
+if (marketMode==='normal') setMarketMode('normal');
+else refresh();
 setInterval(refresh,3000);
 requestAnimationFrame(animate);

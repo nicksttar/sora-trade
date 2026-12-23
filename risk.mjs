@@ -2,6 +2,7 @@ import {isAddress} from './solana.mjs';
 import {inspectPulse} from './pulse.mjs';
 import {policy} from './paper.mjs';
 import {lpCheck} from './liquidity.mjs';
+import {strategyConfig} from './strategy.mjs';
 
 export const limits = Object.freeze({
   windowMs:300000, minUsd:1, minSample:15, coverage:.80,
@@ -57,6 +58,23 @@ function profile(address,rows,volume,excluded) {
     cycles,repeatGroups:repeats.length,flagged:sum([...flagged]),examples};
 }
 
+function volumeBreakout(rows,excluded) {
+  const clean=rows.filter(row=>!excluded.has(row) && Number.isFinite(row.price) && row.price>0);
+  const latest=clean.at(-1);
+  if (!latest) return {confirmed:false,reason:'No current quote'};
+  const prior=clean.slice(0,-1).filter(row=>latest.at-row.at<=300000);
+  if (prior.length<strategyConfig.breakout.minPriorSwaps)
+    return {confirmed:false,reason:'Thin breakout sample',at:latest.at};
+  const volumes=prior.map(row=>row.volume).sort((a,b)=>a-b);
+  const middle=Math.floor(volumes.length/2);
+  const median=volumes.length%2?volumes[middle]:(volumes[middle-1]+volumes[middle])/2;
+  const high=Math.max(...prior.map(row=>row.price));
+  const multiple=median>0?latest.volume/median:0;
+  const confirmed=latest.price>high && multiple>=strategyConfig.breakout.minVolumeMultiple;
+  return {confirmed,at:latest.at,price:latest.price,priorHigh:high,volume:latest.volume,
+    baseline:median,multiple,reason:confirmed?'New high on volume':'No volume breakout'};
+}
+
 export function inspectFlow(pool,swaps,now) {
   const {rows,all,...stats}=sample(pool,swaps,now);
   const excluded=new Set();
@@ -71,6 +89,7 @@ export function inspectFlow(pool,swaps,now) {
   const top3=ratio(sum(wallets.slice(0,3)),stats.volume);
   const flagged=wallets.reduce((n,w)=>n+w.flagged,0);
   const flaggedShare=ratio(flagged,stats.volume);
+  const breakout=volumeBreakout(rows,excluded);
   const signals=wallets.filter(w=>w.flagged).sort((a,b)=>b.flagged-a.flagged);
   const insufficient=rows.length<limits.minSample ? 'Too few swaps' :
     stats.coverage<limits.coverage ? 'Low wallet coverage' : '';
@@ -78,7 +97,7 @@ export function inspectFlow(pool,swaps,now) {
   const wash=flaggedShare>=limits.flagged ? 'Suspect volume ≥30%' : '';
   return {...stats,pulse:inspectPulse(all,rows,excluded,now,policy.maxLag),count:rows.length,unique:wallets.length,
     buyers:wallets.filter(w=>w.buys).length,sellers:wallets.filter(w=>w.sells).length,
-    top1,top3,flagged,flaggedShare,
+    top1,top3,flagged,flaggedShare,breakout,
     cycles:wallets.reduce((n,w)=>n+w.cycles,0),
     repeatGroups:wallets.reduce((n,w)=>n+w.repeatGroups,0),
     top:wallets.slice(0,8).map(({examples,...stats})=>stats),

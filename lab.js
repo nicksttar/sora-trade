@@ -67,10 +67,10 @@ function labRules(k) {
   const box=node('details',null,'risk-rules');
   box.append(node('summary','Exit rules & assumptions'),
     node('p','PumpSwap LP guard applies to all three plans. A drop of ≥20% from peak pool LP supply or ≥20% unburned LP triggers an exit on a verified later swap. A depleted reserve cannot fill an order. External locks can cause false positives.'),
-    node('p','Dynamic runs on the paper account. Before +25%, review after 15 min and extend by 5 min for rising volume with new buyers or large net buyers with ≥50% buys. Otherwise exit at the next accepted quote, including when Pulse is unavailable.'),
-    node('p','Before stake recovery, two weak readings 30–180s apart can exit early. A weak reading means large net sellers or volume below 75% of the previous window with fewer buyers and under 45% buys. Stops and targets take priority.'),
-    node('p','15 min and 45 min use the same entry and take-profit rules. They close at their time limit if +25% has not been reached. They never affect the balance.'),
-    node('p','All three start with a −'+100*k.stop+'% stop. Sell 20% at 1.25×, recover the original stake at 2× and halve the remainder at 4×. Trail by 20%, 25%, then 30%. After trimming and before recovery, exit after 30 min without a new high.'),
+    node('p','Dynamic runs on the paper account. EARLY_SNIPE_LITE uses a half-size slot; MOMENTUM_CONT uses the base slot. SHADOW_ENTRY observations are recorded separately and do not change cash, executions or W/L totals.'),
+    node('p','START uses a −12% stop for EARLY_SNIPE_LITE and −8% for MOMENTUM_CONT. A single weak Pulse and elapsed time do not close a Dynamic position. Before DERISK, exits come from the stop, LP guard, or confirmed large-seller BLOCK with a ≥20% reserve drop.'),
+    node('p','15 min and 45 min are comparisons only. If a plan is still in START at its deadline, it closes there; after DERISK the tail has no timer. These variants never affect the balance.'),
+    node('p','DERISK begins at 1.8× and sells enough to recover the initial stake plus modeled entry cost. The remaining stop moves to at least break-even. TAIL begins at 2.2× and follows the peak by 25% through 4× and 30% above 4×.'),
     node('p','Net P&L includes '+k.friction*100+'% modeled costs per side. Unclosed units are marked net of selling costs. No price impact. Worst drawdown measures the largest drop from peak trade value, including returned cash.'),
     node('p','Missed 2× / 5× / 10× counts entries that first reached the multiple of the entry price after a plan fully exited, through the last plan’s exit. Missed moves separately tracks prices for 24h from a skip or sale.'),
     node('p','Snapshots use observed swaps. Gaps can hide peaks and delay exits. The archived LP exit is a separate reconstruction. Examples and archives never enter Results.'));
@@ -92,11 +92,22 @@ function resultsView(panel,k,replay) {
   title.append(status,refresh);
   const grid=node('div',null,'scoreboard');
   const detail=node('div',null,'trial-list');
+  const shadows=node('section',null,'shadow-entries');
   const note=node('p','Dynamic trades on paper. Totals include only entries closed by all three plans.');
   const study=node('button',null,'lab-refresh');
   study.hidden=true;
-  box.append(title,grid,note,study,detail,labRules(k));
-  function display({summary,recorded}) {
+  box.append(title,grid,note,study,shadows,detail,labRules(k));
+  function display({summary,recorded,shadowCases=[]}) {
+    shadows.replaceChildren(node('b','Shadow entries · '+shadowCases.length),
+      node('p','No paper fill or W/L count. Soft price mismatches and selected EARLY_SNIPE_LITE age / volume misses are kept here.'));
+    for (const item of shadowCases.slice(0,12)) {
+      const row=node('div',null,'shadow-entry');
+      const when=new Date(item.time).toISOString().slice(0,19).replace('T',' ')+' UTC';
+      row.append(node('b',item.name+' · '+item.contour),node('small',when),
+        node('span',item.reason,'orange'));
+      if (item.deviation!=null) row.append(node('small','Swap / pool price mismatch · '+share(item.deviation)));
+      shadows.append(row);
+    }
     const example=recorded.find(r=>r.incident);
     study.hidden=!example;
     if (example) {
@@ -298,7 +309,7 @@ async function replayView(panel,k,opened) {
     slider.max=String(Math.max(1,end));
     slider.disabled=end===0;
     const review=s.path.findIndex(q=>q.dynamic?.action==='Demand rising +5m');
-    const recovery=s.path.findIndex(q=>q.dynamic?.stage==='RUN');
+    const recovery=s.path.findIndex(q=>q.dynamic?.stage==='DERISK');
     renderPoint(s.opened?end:review>=0?review:recovery>=0?recovery:end);
   }
   prev.onclick=()=>renderPoint(+slider.value-1);

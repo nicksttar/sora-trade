@@ -1,9 +1,10 @@
 // Pulse is a paper entry condition, not a probability estimate.
 // Time is anchored to the last observed swap so API latency does not truncate
 // the most recent window. Never estimate an earlier rate from a partial window.
+import {strategyConfig} from './strategy.mjs';
 export const pulseRules=Object.freeze({
   windows:Object.freeze([60,30,15]), perWindow:5, minCoverage:.8, minBaseline:50,
-  acceleration:1.5, buyerGrowth:1.2, freshCount:3, freshShare:.5,
+  acceleration:strategyConfig.pulse.acceleration, buyerGrowth:1.2, freshCount:3, freshShare:.5,
   leaderSize:1.5, leaderShare:.2, leaderNet:.2, distribution:-.4, buyShare:.55, required:2
 });
 
@@ -69,8 +70,12 @@ export function inspectPulse(all,valid,excluded,now,maxLag) {
   const large=leaders(after.clean,current.volume);
   const acceleration=current.volume/previous.volume;
   const significant=large.share>=k.leaderShare;
+  const freshShare=ratio(fresh,current.buyers);
+  const adaptiveShort=seconds===strategyConfig.pulse.shortWindowSeconds &&
+    current.buyShare>=strategyConfig.pulse.adaptiveBuyShare &&
+    freshShare>=strategyConfig.pulse.adaptiveNewBuyerShare && large.net>0;
   const votes={
-    volume:acceleration>=k.acceleration,
+    volume:acceleration>=k.acceleration || adaptiveShort,
     buyers:fresh>=k.freshCount && fresh>=k.freshShare*current.buyers &&
       current.buyers>=previous.buyers*k.buyerGrowth,
     leaders:significant && large.buyers>=2 && large.netShare>=k.leaderNet
@@ -79,7 +84,7 @@ export function inspectPulse(all,valid,excluded,now,maxLag) {
   const distribution=significant && large.netShare<=k.distribution;
   const ready=score>=k.required && current.buyShare>=k.buyShare;
   const quoteHashes=after.clean.filter(s=>s.at===end).map(s=>s.hash);
-  return {...metrics,acceleration,fresh,large,votes,score,quoteHashes,
+  return {...metrics,acceleration,fresh,freshShare,adaptiveShort,large,votes,score,quoteHashes,
     status:distribution?'BLOCK':ready?'READY':'WATCH',
     reason:distribution?'Large sellers':current.buyShare<k.buyShare?'Weak buy volume':
       !ready?'Pulse '+score+'/3 · wait':'Pulse '+score+'/3'};
@@ -89,5 +94,6 @@ export function pulseSnapshot(p) {
   return {score:p.score,seconds:p.seconds,end:p.end,votes:p.votes,acceleration:p.acceleration,
     fresh:p.fresh,buyers:p.current.buyers,priorBuyers:p.previous.buyers,
     volume:p.current.volume,priorVolume:p.previous.volume,buyShare:p.current.buyShare,
+    freshShare:p.freshShare,adaptiveShort:!!p.adaptiveShort,
     leaderNet:p.large.net,leaderShare:p.large.share,leaderBuyers:p.large.buyers};
 }

@@ -247,12 +247,16 @@ function sparks(c, x,y,t,color, amount) {
 
 function orbit(c, step, t, elapsed, boost, coins, badges) {
   const phase = step.index ? step.index - 1 + ease(clamp(elapsed/1.1)) : 0;
+  const count = coins.length;
+  const slot = count ? TAU / count : TAU;
+  const radius = count > 8 ? Math.min(293, Math.max(270, 130 / (2 * Math.sin(Math.PI / count)))) : 270;
+  const iconGap = count > 8 ? radius * 2 * Math.sin(Math.PI / count) - 8 : Infinity;
   for (let i=0; i<coins.length; i++) {
     const {name, color} = coins[i];
-    const a = -3*TAU/16 + (i-phase)*TAU/8 + Math.sin(t*.86)*.032;
-    const [x,y] = point(270,a);
+    const a = -3*TAU/16 + (i-phase)*slot + Math.sin(t*.86)*.032;
+    const [x,y] = point(radius,a);
     const active = step.coin === i;
-    const size = (active ? 121 : 112) * boost;
+    const size = Math.min((active ? 121 : 112) * boost, iconGap);
     if (active) {
       const hue = ['STOP','BLOCK'].includes(step.type) ? '#ff3659' : color;
       if (step.holding || step.type === 'STOP') link(c,x,y,true,t,hue);
@@ -264,7 +268,7 @@ function orbit(c, step, t, elapsed, boost, coins, badges) {
       }
       c.globalAlpha = 1;
       if (elapsed < 1.35) sparks(c,x,y,elapsed,hue,18);
-    } else if (i === (step.coin+6)%8) {
+    } else if (i === (step.coin+count-2)%count) {
       c.setLineDash([6,5]);
       circle(c,x,y,33*boost,null,'#f596a8',1.8);
       c.setLineDash([]);
@@ -278,7 +282,7 @@ function orbit(c, step, t, elapsed, boost, coins, badges) {
     c.fillStyle = '#fff';
     c.fillText('$'+name, x, textY);
     const pnl = step.live ? coins[i].change : Math.round(step.profits[i]/100);
-    if (step.live || pnl) {
+    if (Number.isFinite(pnl) && (step.live || pnl)) {
       const caption = step.live ? (pnl>0?'+':'')+pnl.toFixed(1)+'%' : (pnl>0?'+$':'−$') + Math.abs(pnl);
       c.font = 'bold ' + Math.round(11*boost*boost) + 'px Consolas, monospace';
       c.strokeText(caption,x,textY+13*boost);

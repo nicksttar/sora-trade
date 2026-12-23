@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="План развития SORA Smart Trading System: текущая работа и следующие этапы проекта.">
-  <title>Roadmap · SORA Smart Trading</title>
+  <meta name="description" content="План развития SORA Normal Futures: Binance USDⓈ-M paper-тесты, проверка стратегии и последующее расширение рынка.">
+  <title>Roadmap · SORA Normal Futures</title>
   <link rel="stylesheet" href="landing.css">
   <link rel="stylesheet" href="roadmap.css">
   <script defer src="roadmap.js"></script>
@@ -24,33 +24,33 @@
           </svg>
         </span>
         <span class="brand-text">
-          <strong><svg class="sora-wordmark sora-brand" viewBox="0 0 220 40" role="img" aria-label="SORA"><path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/><ellipse cx="79" cy="20" rx="14.5" ry="13.5"/><path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/><path d="M185 34 L198 7 H200 L213 34"/></svg><span>Smart Trading</span></strong>
-          <small class="session"><i class="dot"></i><span>SMART ENGINE · SOLANA PAPER</span></small>
+          <strong><svg class="sora-wordmark sora-brand" viewBox="0 0 220 40" role="img" aria-label="SORA"><path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/><ellipse cx="79" cy="20" rx="14.5" ry="13.5"/><path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/><path d="M185 34 L198 7 H200 L213 34"/></svg><span>Normal Futures</span></strong>
+          <small class="session"><i class="dot dot-blue"></i><span>NORMAL FUTURES · BINANCE PAPER</span></small>
         </span>
       </a>
       <nav class="nav" aria-label="Навигация">
         <a href="landing.html#features">Модули</a>
         <a href="landing.html#engine">Выходы</a>
         <a class="nav-roadmap" href="roadmap.html" aria-current="page"><i class="dot dot-blue"></i>Roadmap</a>
-        <a class="nav-pill" href="/demo">Demo</a>
-        <a class="nav-pill nav-primary" href="/">Paper Desk ↗</a>
+        <a class="nav-pill" href="/demo">Normal Demo</a>
+        <a class="nav-pill nav-primary" href="/">Normal Futures ↗</a>
       </nav>
     </div>
   </header>
 
   <main class="wrap roadmap-main">
     <section class="roadmap-intro" aria-labelledby="roadmap-title">
-      <span class="mono-label">$ cat sora-roadmap.json</span>
-      <h1 id="roadmap-title">Roadmap развития <span>SORA</span></h1>
-      <p>Путь от Solana paper-тестбенча к системе для нескольких рынков. Этапы идут сверху вниз: выполненные, текущий и следующие по плану.</p>
+      <span class="mono-label">$ cat normal-futures-roadmap.json</span>
+      <h1 id="roadmap-title">Roadmap <span>Normal Futures</span></h1>
+      <p>Главный контур проекта — paper-торговля Binance USDⓈ-M perpetuals. Этапы идут сверху вниз: готовая основа, текущая проверка и следующие задачи.</p>
     </section>
 
     <section class="panel roadmap-overview" aria-label="Прогресс проекта">
       <div class="roadmap-progress-head">
-        <span class="mono-label">SYSTEM EVOLUTION · TESTBED TO MULTI-MARKET</span>
-        <strong class="green">2 / 4 этапа завершено</strong>
+        <span class="mono-label">BINANCE USDⓈ-M · PAPER VALIDATION</span>
+        <strong class="green">1 / 4 этапа завершён</strong>
       </div>
-      <div class="progress-track" role="img" aria-label="Два из четырёх этапов завершены">
+      <div class="progress-track" role="img" aria-label="Один из четырёх этапов завершён">
         <div class="progress-fill"></div>
       </div>
       <div class="roadmap-filters" role="group" aria-label="Фильтр этапов Roadmap">
@@ -64,42 +64,42 @@
     <ol class="roadmap-timeline" aria-label="Этапы развития проекта">
       <li class="phase-card" data-status="shipped">
         <div class="phase-top"><span class="mono-label">PHASE 01 · Q4 2026</span><span class="badge" data-type="READY">SHIPPED</span></div>
-        <h2>Ядро и первый полигон (Solana Paper)</h2>
+        <h2>Normal Futures paper engine</h2>
         <ul>
-          <li>Автономный движок на Node.js 22 без внешних зависимостей</li>
-          <li>Атомарный учёт сделок, позиций и телеметрии в локальной SQLite-базе</li>
-          <li>10 детерминированных правил отбора, аудит контрактов и Wash-Trade фильтр</li>
-          <li>Модуль <code>LP guard</code> для проверки защиты ликвидности на живом рынке</li>
-        </ul>
-      </li>
-      <li class="phase-card" data-status="shipped">
-        <div class="phase-top"><span class="mono-label">PHASE 02 · Q4 2026</span><span class="badge" data-type="READY">SHIPPED</span></div>
-        <h2>Pulse-аналитика и лаборатория стратегий</h2>
-        <ul>
-          <li>Детектор ускорения спроса <code>Pulse</code> с оценкой новых участников и крупных потоков</li>
-          <li>Четырёхэтапный алгоритм выхода <code>START → TRIM → RUN → TAIL</code></li>
-          <li>Сравнение стратегий (<code>Dynamic / 15m / 45m</code>) и <code>Exit replay</code></li>
-          <li>24-часовой трекер пропущенных движений <code>Missed moves</code> (2× / 5× / 10×)</li>
+          <li>Публичные котировки Binance USDⓈ-M для 16 USDT perpetual-пар</li>
+          <li>Отдельные score для LONG и SHORT на десяти детерминированных checks</li>
+          <li>Paper-входы с плечом 2–5× и ограничением суммарной экспозиции</li>
+          <li>Изолированный виртуальный счёт и журнал в локальной SQLite-базе</li>
         </ul>
       </li>
       <li class="phase-card" data-status="active">
-        <div class="phase-top"><span class="mono-label">PHASE 03 · Q1 2027</span><span class="badge" data-type="HOLD">IN PROGRESS</span></div>
-        <h2>Мульти-рыночные адаптеры и потоки &lt; 5s</h2>
+        <div class="phase-top"><span class="mono-label">PHASE 02 · CURRENT</span><span class="badge" data-type="HOLD">IN PROGRESS</span></div>
+        <h2>Накопление paper-статистики</h2>
         <ul>
-          <li>Рыночные коннекторы для перехода от Solana testbed к другим DEX и спот-CEX</li>
-          <li>WebSocket-подписки на стаканы и события ликвидности вместо периодического опроса</li>
-          <li>Единый интерфейс SORA и экспорт отчётов по эффективности стратегий</li>
-          <li>Профили риск-менеджмента для разных рынков и уровней волатильности</li>
+          <li>Набор наблюдений по разным парам и режимам волатильности</li>
+          <li>Раздельный учёт LONG, SHORT, score и выбранного плеча</li>
+          <li>Учет комиссий, проскальзывания и funding в paper-результатах</li>
+          <li>Проверка отказов источника и защиты открытых виртуальных позиций</li>
         </ul>
       </li>
       <li class="phase-card" data-status="planned">
-        <div class="phase-top"><span class="mono-label">PHASE 04 · Q2 2027</span><span class="badge" data-type="BUY">PLANNED</span></div>
-        <h2>Smart Execution и мульти-портфели</h2>
+        <div class="phase-top"><span class="mono-label">PHASE 03 · NEXT</span><span class="badge" data-type="BUY">PLANNED</span></div>
+        <h2>Проверка и настройка стратегии</h2>
         <ul>
-          <li>Модель исполнения с глубиной стакана, проскальзыванием и комиссиями площадок</li>
-          <li>Параллельные paper-портфели для A/B-тестирования на разных рынках</li>
-          <li>Уведомления в Telegram и Discord по сигналам входа, выхода и риска</li>
-          <li>Read-only дашборд для удалённого контроля системы</li>
+          <li>Сравнить порог входа, частоту сигналов и фактическую частоту исполнения paper-сделок</li>
+          <li>Разобрать стопы, частичные выходы, трейлинг и максимальную просадку</li>
+          <li>Проверить результаты отдельно по монетам, LONG/SHORT и уровням плеча</li>
+          <li>Менять параметры только по накопленной выборке и сохранять сравнимые прогоны</li>
+        </ul>
+      </li>
+      <li class="phase-card" data-status="planned">
+        <div class="phase-top"><span class="mono-label">PHASE 04 · LATER</span><span class="badge" data-type="BUY">PLANNED</span></div>
+        <h2>Расширение рыночного покрытия</h2>
+        <ul>
+          <li>Дополнительные ликвидные пары или биржи в отдельном paper-контуре</li>
+          <li>Сравнение нескольких вариантов риска и исполнения без общих балансов</li>
+          <li>Более подробные отчёты по задержкам котировок и модели расходов</li>
+          <li>Любые будущие интеграции остаются без реальных ордеров без отдельного запроса</li>
         </ul>
       </li>
     </ol>
@@ -107,18 +107,18 @@
     <section class="panel roadmap-launch">
       <div>
         <span class="mono-label">$ node server.mjs</span>
-        <h2>Посмотрите SORA в деле</h2>
-        <p>Запустите локальный paper-тестбенч или откройте демо со сценарными данными.</p>
+        <h2>Запустите Normal Futures</h2>
+        <p>Основной рабочий режим открывается сразу. Демо использует сценарные данные, а торговые записи остаются в отдельном paper-счёте.</p>
       </div>
       <div class="launch-actions">
-        <a class="btn btn-primary" href="/">Открыть Paper Desk ↗</a>
-        <a class="btn btn-ghost" href="/demo">Запустить Demo</a>
+        <a class="btn btn-primary" href="/">Открыть Normal Futures ↗</a>
+        <a class="btn btn-ghost" href="/demo">Запустить Normal Demo</a>
       </div>
     </section>
   </main>
 
   <footer class="footer wrap">
-    <span class="footer-brand">SORA · Smart Trading System · Active Testbed: Solana Paper</span>
+    <span class="footer-brand">SORA · Binance USDⓈ-M Futures · Local paper testbed</span>
     <span><a class="link-btn" href="landing.html">На главную ↑</a></span>
   </footer>
 </body>

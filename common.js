@@ -12,16 +12,16 @@ const agents = [
 ];
 
 const normalWarriors = [
-  ['ORDERBOOK', '#5ffff8', 'Bid/Ask +28%', 'M-16 14 H16 M-16 6 H6 M-16 -2 H12 M-16 -10 H-2 M-16 -18 H14'],
-  ['FUNDING', '#bf72ff', '+0.008% neutral', 'M0 -18 V18 M-16 -6 H16 M-14 -6 L-20 8 H-8 Z M14 -6 L8 8 H20 Z'],
-  ['OI DELTA', '#e3fa55', 'OI +4.6% /15m', 'M-16 10 A18 18 0 1 1 16 10 M-9 4 A10 10 0 1 1 9 4 M0 -16 V4 M-4 -10 L0 -16 L4 -10'],
-  ['VWAP', '#ff8844', '+0.8σ reclaim', 'M-20 8 Q-8 -12 0 0 T20 -8 M-20 -12 L20 -12 M-20 14 L20 14'],
-  ['RSI DIV', '#ffbd51', '4h bull div', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
-  ['DEPTH', '#59df7d', '$4.2M @ 0.5%', 'M0 -20 L17 -12 V3 Q16 15 0 21 Q-16 15 -17 3 V-12 Z M-9 2 H9 M-9 8 H5'],
-  ['CVD FLOW', '#ff396f', 'spot CVD up', 'M-12 14 L-12 -8 L-18 -2 M-12 -8 L-6 -2 M4 -12 V12 L10 6 M4 12 L-2 6 M16 -14 V14'],
-  ['CORREL', '#55f4d0', 'BTC beta 0.82', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
-  ['ATR VOL', '#668aff', 'squeeze breakout', 'M-20 0 H-10 L-5 -14 L2 14 L8 -9 L13 0 H20'],
-  ['MACRO', '#4ad5ff', 'NY session open', 'M0 -18 A18 18 0 1 0 .1 -18 M-18 0 H18 M0 -18 Q9 0 0 18 M0 -18 Q-9 0 0 18']
+  ['15M TREND', '#5ffff8', 'EMA20 / EMA50', 'M-16 14 H16 M-16 6 H6 M-16 -2 H12 M-16 -10 H-2 M-16 -18 H14'],
+  ['5M TREND', '#bf72ff', 'EMA9 / EMA21', 'M0 -18 V18 M-16 -6 H16 M-14 -6 L-20 8 H-8 Z M14 -6 L8 8 H20 Z'],
+  ['RSI 14', '#e3fa55', 'Momentum threshold', 'M-16 10 A18 18 0 1 1 16 10 M-9 4 A10 10 0 1 1 9 4 M0 -16 V4 M-4 -10 L0 -16 L4 -10'],
+  ['MACD', '#ff8844', 'Direction and slope', 'M-20 8 Q-8 -12 0 0 T20 -8 M-20 -12 L20 -12 M-20 14 L20 14'],
+  ['VWAP 2H', '#ffbd51', 'Price location', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
+  ['REL VOLUME', '#59df7d', 'Volume confirmation', 'M0 -20 L17 -12 V3 Q16 15 0 21 Q-16 15 -17 3 V-12 Z M-9 2 H9 M-9 8 H5'],
+  ['TAKER FLOW', '#ff396f', 'Buy / sell ratio', 'M-12 14 L-12 -8 L-18 -2 M-12 -8 L-6 -2 M4 -12 V12 L10 6 M4 12 L-2 6 M16 -14 V14'],
+  ['OPEN INTEREST', '#55f4d0', 'Change confirmation', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
+  ['FUNDING', '#668aff', 'Crowding filter', 'M-20 0 H-10 L-5 -14 L2 14 L8 -9 L13 0 H20'],
+  ['SPREAD + TURNOVER', '#4ad5ff', 'Execution quality', 'M0 -18 A18 18 0 1 0 .1 -18 M-18 0 H18 M0 -18 Q9 0 0 18 M0 -18 Q-9 0 0 18']
 ];
 
 const normalCoins = [
@@ -29,10 +29,18 @@ const normalCoins = [
   { id: 'eth', name: 'ETH', color: '#627eea', profit: 19, change: 3.1, entry: 3392 },
   { id: 'sol', name: 'SOL', color: '#14f195', profit: 27, change: 5.7, entry: 192.4 },
   { id: 'bnb', name: 'BNB', color: '#f3ba2f', profit: 11, change: 1.3, entry: 688.5 },
-  { id: 'avax', name: 'AVAX', color: '#e84142', profit: -4, change: -0.9, entry: 41.2 },
+  { id: 'xrp', name: 'XRP', color: '#4b84ff', profit: 8, change: 1.1, entry: 2.1 },
+  { id: 'doge', name: 'DOGE', color: '#c3a634', profit: -3, change: -0.5, entry: 0.18 },
+  { id: 'ada', name: 'ADA', color: '#2a7de1', profit: 5, change: 0.8, entry: 0.72 },
   { id: 'link', name: 'LINK', color: '#375bd2', profit: 16, change: 4.2, entry: 24.8 },
-  { id: 'sui', name: 'SUI', color: '#4da2ff', profit: 22, change: 6.8, entry: 4.35 },
-  { id: 'arb', name: 'ARB', color: '#28a0f0', profit: -2, change: -1.4, entry: 0.94 }
+  { id: 'zec', name: 'ZEC', color: '#8b6cff', profit: -4, change: -0.9, entry: 48 },
+  { id: 'hype', name: 'HYPE', color: '#39c6a5', profit: 12, change: 1.8, entry: 28 },
+  { id: 'near', name: 'NEAR', color: '#00c08b', profit: 4, change: 0.6, entry: 5.2 },
+  { id: 'sui', name: 'SUI', color: '#6fbcf0', profit: 22, change: 6.8, entry: 3.1 },
+  { id: 'avax', name: 'AVAX', color: '#e84142', profit: -4, change: -0.9, entry: 41.2 },
+  { id: 'uni', name: 'UNI', color: '#ff007a', profit: 6, change: 1.2, entry: 9.4 },
+  { id: 'aave', name: 'AAVE', color: '#b6509e', profit: 9, change: 1.6, entry: 190 },
+  { id: 'ltc', name: 'LTC', color: '#345d9d', profit: 3, change: 0.4, entry: 92 }
 ];
 
 function buildNormalBars(base, minutesNow, count = 47) {

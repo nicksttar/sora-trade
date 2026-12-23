@@ -221,6 +221,12 @@ canvas { display: block; width: 100%; height: 100% }
 [data-type=STOP] { --tone: #e90039; --result: #ff3659 }
 [data-type=BLOCK] { --tone: #93848e; --result: #b7a5aa }
 [data-type=BUY] { --tone: #1c4ee1; --result: #e0e5ff }
+[data-type=LONG] { --tone: #128638; --result: #a5e2a8 }
+[data-type=SHORT], [data-type=STOP] { --tone: #d51c42; --result: #ff8296 }
+[data-type=CLOSE] { --tone: #3166c5; --result: #b6ccff }
+[data-type=FUNDING] { --tone: #7a5a9a; --result: #d8c0ff }
+.position.normal.active {border-color:#82a6fa;background:#070c1b}
+.chartHead .short {color:#ff8498}
 .pair { font-weight: 700; gap: .45em }
 #symbol { font-size: 1.1em }
 .coin {

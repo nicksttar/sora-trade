@@ -1,4 +1,4 @@
-import {initialBook,policy,processTick,quoteError,entryGate} from './paper.mjs';
+import {initialBook,policy,processTick,quoteError,entryAssessment} from './paper.mjs';
 import {exitPlan,proceeds} from './exits.mjs';
 import {lpCheck,observeLP} from './liquidity.mjs';
 
@@ -8,7 +8,15 @@ export function restoreBook(source=initialBook()) {
   const {position,lastSwap,...book}=source;
   book.positions??=position?[position]:[];
   book.parked??=[];
-  for (const p of book.positions) p.processedAt??=p.markAt??lastSwap??p.opened;
+  book.pendingMismatch??={};
+  for (const p of book.positions) {
+    p.processedAt??=p.markAt??lastSwap??p.opened;
+    if (p.strategy==='dynamic' && ['TRIM','RUN'].includes(p.stage)) {
+      p.stage=p.stage==='RUN' && p.high/p.entry>=policy.tailAt?'TAIL':'DERISK';
+      p.stopPrice=Math.max(p.stopPrice || 0,p.entry);
+    }
+    if (p.strategy==='dynamic' && p.stage) p.contour??='MOMENTUM_CONT';
+  }
   return book;
 }
 
@@ -128,9 +136,11 @@ export function settleScan(book,plan,reports,now) {
 
 export function evaluateReport(report,now) {
   const {pool,risk,details:{swap}}=report;
-  const problem=quoteError(pool,swap,now) || entryGate(pool,swap,now,risk)?.reason;
-  report.ready=!problem && !pool.reason;
-  pool.signal={status:risk.pulse.status,score:risk.pulse.score,
-    reason:problem || risk.pulse.reason,flow:risk.flow.status,ready:report.ready,
+  const admission=entryAssessment(pool,swap,now,risk);
+  report.ready=admission.type==='READY' && !pool.reason;
+  report.contour=admission.contour || null;
+  pool.signal={status:admission.type==='SHADOW'?'SHADOW':risk.pulse.status,score:risk.pulse.score,
+    contour:admission.contour || null,reason:admission.reason || quoteError(pool,swap,now) || risk.pulse.reason,
+    flow:risk.flow.status,ready:report.ready,
     top1:risk.flow.top1,top3:risk.flow.top3,volume:risk.flow.volume,leader:risk.flow.top[0]?.address};
 }

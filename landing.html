@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-sol-scan-enabled="false">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <title>SORA · Система смарт-трейдинга</title>
+  <meta name="description" content="Локальный Binance USDⓈ-M futures paper-тестбенч: 16 USDT-пар, long и short, score-based плечо 2–5×. Без реальных ордеров.">
+  <title>SORA · Binance Futures Paper Lab</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='white'/%3E%3Cpath fill='black' d='M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="landing.css">
   <script defer src="common.js"></script>
@@ -32,9 +33,9 @@
               <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
               <path d="M185 34 L198 7 H200 L213 34"/>
             </svg>
-            <span>Smart Trading</span>
+            <span>Normal Futures</span>
           </strong>
-          <small class="session"><i class="dot"></i><span id="liveStatus">SMART ENGINE · TESTBED: SOLANA PAPER</span></small>
+          <small class="session"><i class="dot"></i><span id="liveStatus">NORMAL FUTURES · BINANCE USDⓈ-M PAPER</span></small>
         </span>
       </a>
 
@@ -44,8 +45,8 @@
         <a class="nav-roadmap" href="roadmap.html">
           <i class="dot dot-blue"></i>Roadmap
         </a>
-        <a class="nav-pill" id="navDemo" href="/demo">Demo</a>
-        <a class="nav-pill nav-primary" id="navDesk" href="/">Paper Desk ↗</a>
+        <a class="nav-pill" id="navDemo" href="/demo">Normal Demo</a>
+        <a class="nav-pill nav-primary" id="navDesk" href="/">Normal Futures ↗</a>
       </nav>
     </div>
   </header>
@@ -55,7 +56,7 @@
       <div class="hero-copy">
         <div class="eyebrow">
           <i class="dot" id="eyebrowDot"></i>
-          <span id="eyebrowText">SMART TRADING SYSTEM · ACTIVE TESTBED: SOLANA SCAN</span>
+          <span id="eyebrowText">NORMAL FUTURES · BINANCE USDⓈ-M PAPER</span>
         </div>
 
         <h1>
@@ -64,21 +65,20 @@
             <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
             <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
             <path d="M185 34 L198 7 H200 L213 34"/>
-          </svg> — система<br>
-          <span>смарт-трейдинга</span><br>
-          нового поколения
+          </svg> — paper<br>
+          <span>фьючерсная</span><br>
+          стратегия
         </h1>
 
         <p class="lead">
-          Автономный движок для системного поиска точек входа, контроля рисков и поэтапного сопровождения позиций.
-          Без «чёрных ящиков» и случайных ордеров: 10 детерминированных правил, анализ живого спроса <code>Pulse</code>,
-          защита ликвидности и лаборатория бэктестов. Прямо сейчас система проходит боевую калибровку на виртуальном стенде
-          в высокодинамичной среде Solana.
+          Локальный тестовый стенд для Binance USDⓈ-M perpetuals: 16 ликвидных USDT-пар, long и short,
+          направленная стратегия с десятью проверками и отдельная нейтральная фьючерсная Grid-стратегия для бокового рынка.
+          Обе используют публичные котировки, отдельные paper-счета и не отправляют реальные ордера.
         </p>
 
         <div class="cta-row">
-          <a class="btn btn-primary" id="heroDesk" href="/">Открыть Paper Desk ↗</a>
-          <a class="btn btn-ghost" id="heroDemo" href="/demo">Смотреть Demo</a>
+          <a class="btn btn-primary" id="heroDesk" href="/">Открыть Normal Futures ↗</a>
+          <a class="btn btn-ghost" id="heroDemo" href="/demo">Normal Demo</a>
           <a class="btn btn-roadmap" id="roadmapBtn" href="roadmap.html">
             <i class="dot dot-blue"></i>
             <span>Roadmap</span>
@@ -88,20 +88,20 @@
 
         <dl class="metrics" aria-label="Ключевые параметры">
           <div class="metric">
-            <dt id="statModeLabel">Тестовый стенд</dt>
-            <dd class="green" id="statBalance">$50.00 <small id="statModeSub">Solana paper</small></dd>
+            <dt id="statModeLabel">Paper-счёт</dt>
+            <dd class="blue" id="statBalance">$50.00 <small id="statModeSub">виртуальный баланс</small></dd>
           </div>
           <div class="metric">
             <dt>Цикл анализа</dt>
-            <dd>68s <small>live telemetry</small></dd>
+            <dd>15s <small>частота скана</small></dd>
           </div>
           <div class="metric">
-            <dt>Ядро правил</dt>
-            <dd class="blue">10 <small>без ИИ</small></dd>
+            <dt>Пары / checks</dt>
+            <dd class="blue">16 / 10 <small>long и short</small></dd>
           </div>
           <div class="metric">
-            <dt>Риск капитала</dt>
-            <dd class="orange">$0 <small>paper sandbox</small></dd>
+            <dt>Плечо по score</dt>
+            <dd class="orange">2–5× <small>paper-модель</small></dd>
           </div>
         </dl>
       </div>
@@ -118,12 +118,9 @@
               </svg>
               <span>WHEEL</span>
             </h2>
-            <div class="market-switch" role="group" aria-label="Переключатель режима рынка">
-              <button type="button" class="switch-opt active" data-market="solana" aria-pressed="true">
-                <i class="dot"></i><span>SOL SCAN</span>
-              </button>
-              <button type="button" class="switch-opt" data-market="normal" aria-pressed="false">
-                <i class="dot dot-blue"></i><span>NORMAL</span>
+            <div class="market-switch" role="group" aria-label="Режимы тестового стенда">
+              <button type="button" class="switch-opt active" data-market="normal" aria-pressed="true">
+                <i class="dot dot-blue"></i><span>NORMAL FUTURES</span>
               </button>
             </div>
             <button type="button" id="wheelToggle" aria-pressed="false" title="Пауза / продолжить радар">
@@ -147,8 +144,8 @@
 
             <div class="feed-mini" aria-label="Лента сигналов">
               <div class="feed-mini-head">
-                <span>$ tail -f sora.log</span>
-                <span class="muted">PAPER TESTBED</span>
+                <span>NORMAL FUTURES · EVENTS</span>
+                <span class="muted" id="feedMode">SCENARIO DEMO</span>
               </div>
               <ul id="miniFeed"></ul>
             </div>
@@ -160,19 +157,12 @@
     <section class="section wrap" id="features">
       <div class="section-head">
         <div>
-          <span class="mono-label">$ ls -la ./sora-core</span>
-          <h2>Архитектура смарт-трейдинга</h2>
+          <span class="mono-label">$ ls -la ./normal-futures</span>
+          <h2>Как устроен Normal Futures</h2>
         </div>
         <p class="section-sub">
-          Модули
-          <svg class="sora-wordmark sora-copy" viewBox="0 0 220 40" role="img" aria-label="SORA">
-            <path d="M30 10 C26 6.5 10 6.5 9 13 C8 19.5 31 19.5 31 27 C31 34 11 34.5 7 30"/>
-            <ellipse cx="79" cy="20" rx="14.5" ry="13.5"/>
-            <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
-            <path d="M185 34 L198 7 H200 L213 34"/>
-          </svg>
-          разделяют отбор, контроль рисков, тайминг спроса и сопровождение сделки.
-          Сейчас вся цепочка обкатывается в реальном времени на тестовом полигоне Solana с записью в <code>data/nova.sqlite</code>.
+          Публичные котировки Binance проходят оценки направления, ликвидности и риска. Исполнение остаётся виртуальным,
+          а Normal и Grid ведут независимые бумажные счета в <code>data/nova.sqlite</code>.
         </p>
       </div>
 
@@ -180,79 +170,79 @@
         <article class="panel card">
           <div class="card-top">
             <span class="card-idx">01</span>
-            <span class="badge" data-type="BUY">SCORING</span>
+          <span class="badge" data-type="BUY">10 CHECKS</span>
           </div>
-          <h3>Детерминированный отбор</h3>
+          <h3>Сигналы в обе стороны</h3>
           <p>
-            10 жёстких правил в <code>paper.mjs</code> оценивают зрелость рынка, ликвидность, оборот и баланс потока заявок.
-            Для входа нужно 8/10 баллов и 6 обязательных критериев без ИИ-угадывания.
+            Отдельно оцениваются LONG и SHORT по десяти проверкам тренда, импульса, VWAP, объёма, OI и funding.
+            Для входа нужно не меньше 7/10; обязательные фильтры ликвидности и качества данных сохраняются.
           </p>
-          <footer><code>paper.mjs</code> · Rule-based engine</footer>
+          <footer><code>futures.mjs</code> · 7/10 threshold</footer>
         </article>
 
         <article class="panel card">
           <div class="card-top">
             <span class="card-idx">02</span>
-            <span class="badge" data-type="STOP">LIQUIDITY GUARD</span>
+          <span class="badge" data-type="STOP">MARKET GUARDS</span>
           </div>
-          <h3>Защита ликвидности в реальном времени</h3>
+          <h3>Проверки рынка до входа</h3>
           <p>
-            На текущем стенде <code>liquidity.mjs</code> напрямую читает резервы и структуру LP через RPC, блокируя вход
-            при риске вывода ликвидности и мгновенно закрывая позицию при просадке резерва.
+            Недостаточный оборот, широкий bid/ask, неподходящая ATR-волатильность, крайний funding и неполные котировки
+            не проходят защитные фильтры. Для рынка деривативов применяется spread и mark price.
           </p>
-          <footer><code>liquidity.mjs</code> · Active safeguard</footer>
+          <footer><code>binance-futures.mjs</code> · Public feed</footer>
         </article>
 
         <article class="panel card">
           <div class="card-top">
             <span class="card-idx">03</span>
-            <span class="badge" data-type="PARTIAL">PULSE</span>
+          <span class="badge" data-type="PARTIAL">POSITION SIZE</span>
           </div>
-          <h3>Детектор импульса спроса</h3>
+          <h3>Плечо зависит от score</h3>
           <p>
-            Сравнивает соседние временные окна (60s / 30s / 15s) по ускорению объёма (&ge;1.5&times;), притоку новых
-            участников и нетто-потоку крупных игроков: <code>READY</code>, <code>WATCH</code> или <code>BLOCK</code>.
+            Сигнал 7/10 получает 2×, 8/10 — 3×, 9/10 — 4×, 10/10 — 5×. Размер ограничен расчётным риском,
+            доступной equity и общим лимитом экспозиции.
           </p>
-          <footer><code>pulse.mjs</code> · Demand acceleration</footer>
+          <footer><code>futures.mjs</code> · 2×–5×</footer>
         </article>
 
         <article class="panel card">
           <div class="card-top">
             <span class="card-idx">04</span>
-            <span class="badge" data-type="BLOCK">RISK AUDIT</span>
+          <span class="badge" data-type="BLOCK">RISK LIMITS</span>
           </div>
-          <h3>Аудит актива и Wash-Trade фильтр</h3>
+          <h3>Ограниченный риск на позицию</h3>
           <p>
-            Автоматическая проверка прав эмиссии и ограничений актива, а также отсев искусственной накрутки объёмов
-            и чрезмерной концентрации оборота в одних руках (&ge;45%).
+            Начальный stop рассчитывается от ATR. Notional зависит от плеча и equity, открыто одновременно не более
+            двух контрактов, а суммарная номинальная экспозиция ограничена политикой paper-счёта.
           </p>
-          <footer><code>solana.mjs</code> · <code>risk.mjs</code></footer>
+          <footer><code>futures.mjs</code> · Risk based sizing</footer>
         </article>
 
         <article class="panel card">
           <div class="card-top">
             <span class="card-idx">05</span>
-            <span class="badge" data-type="HOLD">DYNAMIC EXIT</span>
+          <span class="badge" data-type="HOLD">ATR EXIT</span>
           </div>
-          <h3>Умное сопровождение позиции</h3>
+          <h3>Частичная фиксация и трейл</h3>
           <p>
-            Позиция стартует со стопом &minus;8% и проверкой подтверждения спроса на 15-й минуте, затем переходит в
-            <code>TRIM</code>, возврат вложенного капитала на <code>2&times;</code> и свободный трейлинг <code>TAIL</code>.
+            После движения на 1R закрывается половина позиции, а стоп остатка переносится как минимум к безубытку
+            с учётом расходов. Остаток сопровождается трейлом 2 ATR; есть предел удержания 24 часа.
           </p>
-          <footer><code>exits.mjs</code> · Adaptive trailing</footer>
+          <footer><code>futures.mjs</code> · ATR stop and trail</footer>
         </article>
 
         <article class="panel card">
           <div class="card-top">
             <span class="card-idx">06</span>
-            <span class="badge" data-type="READY">LAB &amp; REPLAY</span>
+          <span class="badge" data-type="READY">PAPER LEDGER</span>
           </div>
-          <h3>Лаборатория стратегий и Missed Moves</h3>
+          <h3>Два независимых paper-счёта</h3>
           <p>
-            Параллельное сравнение <code>Dynamic</code> против таймеров <code>15m / 45m</code>, покадровый
-            <code>Exit replay</code> и 24-часовой трекинг упущенного роста <code>2&times; / 5&times; / 10&times;</code> для калибровки системы.
+            Направленный режим и Binance USDⓈ-M Futures Grid не смешивают equity, LONG/SHORT позиции или W/L.
+            Grid работает с плечом 2× только в диапазоне и закрывает остаток при пробое границы.
           </p>
-          <footer><code>trials.mjs</code> · <code>tracker.mjs</code></footer>
+          <footer><code>normal_account</code> · <code>grid_account</code></footer>
         </article>
       </div>
     </section>
@@ -260,50 +250,50 @@
     <section class="section wrap" id="engine">
       <div class="section-head">
         <div>
-          <span class="mono-label">$ sora inspect --exit-plan</span>
-          <h2>4 этапа управления сделкой</h2>
+          <span class="mono-label">$ normal inspect --position-plan</span>
+          <h2>Как система сопровождает позицию</h2>
         </div>
         <p class="section-sub">
-          Нажмите на любой этап, чтобы увидеть логику защиты капитала и разгона прибыли.
+          Выберите этап, чтобы посмотреть правила входа, размера и выхода в paper-режиме.
         </p>
       </div>
 
       <div class="panel pipeline-panel">
-        <div class="stages" role="tablist" aria-label="Этапы выхода Dynamic">
-          <button type="button" class="stage-card active" data-stage="START" role="tab" aria-selected="true">
-            <span class="stage-head"><strong>START</strong><span class="badge" data-type="BUY">ENTRY</span></span>
-            <span class="stage-mult">1.00&times;</span>
-            <span class="stage-desc">Стоп &minus;8% · ревью спроса на 15м</span>
+        <div class="stages" role="tablist" aria-label="Этапы Normal Futures paper-сделки">
+          <button type="button" class="stage-card active" data-stage="SIGNAL" role="tab" aria-selected="true">
+            <span class="stage-head"><strong>SIGNAL</strong><span class="badge" data-type="BUY">7/10</span></span>
+            <span class="stage-mult">LONG / SHORT</span>
+            <span class="stage-desc">Score от 7 · market guards</span>
           </button>
-          <button type="button" class="stage-card" data-stage="TRIM" role="tab" aria-selected="false">
-            <span class="stage-head"><strong>TRIM</strong><span class="badge" data-type="PARTIAL">20% SELL</span></span>
-            <span class="stage-mult">1.25&times;</span>
-            <span class="stage-desc">Фиксация 20% · стоп в безубыток</span>
+          <button type="button" class="stage-card" data-stage="OPEN" role="tab" aria-selected="false">
+            <span class="stage-head"><strong>OPEN</strong><span class="badge" data-type="STOP">2–5×</span></span>
+            <span class="stage-mult">1.5 ATR</span>
+            <span class="stage-desc">Размер по score · initial stop</span>
           </button>
-          <button type="button" class="stage-card" data-stage="RUN" role="tab" aria-selected="false">
-            <span class="stage-head"><strong>RUN</strong><span class="badge" data-type="READY">RISK FREE</span></span>
-            <span class="stage-mult">2.00&times;</span>
-            <span class="stage-desc">Возврат 100% вложенного тела</span>
+          <button type="button" class="stage-card" data-stage="PARTIAL" role="tab" aria-selected="false">
+            <span class="stage-head"><strong>PARTIAL</strong><span class="badge" data-type="PARTIAL">50%</span></span>
+            <span class="stage-mult">+1R</span>
+            <span class="stage-desc">Частичный выход · stop to BE</span>
           </button>
-          <button type="button" class="stage-card" data-stage="TAIL" role="tab" aria-selected="false">
-            <span class="stage-head"><strong>TAIL</strong><span class="badge" data-type="HOLD">RUNNER</span></span>
-            <span class="stage-mult">4.00&times;+</span>
-            <span class="stage-desc">Свободный рост · трейлинг &minus;30%</span>
+          <button type="button" class="stage-card" data-stage="TRAIL" role="tab" aria-selected="false">
+            <span class="stage-head"><strong>TRAIL</strong><span class="badge" data-type="HOLD">2 ATR</span></span>
+            <span class="stage-mult">MAX 24H</span>
+            <span class="stage-desc">Трейл · обратный сигнал</span>
           </button>
         </div>
 
         <div class="stage-detail" id="stageDetail">
           <div class="stage-detail-main">
-            <span class="mono-label" id="stageDetailLabel">STAGE 01 · START</span>
-            <h3 id="stageDetailTitle">Вход на 15% свободных средств со стопом &minus;8%</h3>
+            <span class="mono-label" id="stageDetailLabel">STAGE 01 · SIGNAL</span>
+            <h3 id="stageDetailTitle">Вход только при направленном score от 7/10</h3>
             <p id="stageDetailText">
-              При открытии позиции система проверяет свежесть котировки и активирует контроль ликвидности.
-              Если до 15-й минуты цена не достигла 1.25&times;, модуль Pulse оценивает приток нового спроса для продления удержания.
+              LONG и SHORT оцениваются отдельно по закрытым свечам 5m и 15m. Широкий spread,
+              низкий оборот, неподходящая ATR-волатильность, крайний funding и устаревшие данные блокируют вход.
             </p>
           </div>
           <div class="stage-detail-meta">
-            <div><span class="mono-label">STOP RULE</span><strong id="stageStop">&minus;8% от входа</strong></div>
-            <div><span class="mono-label">TIMER</span><strong id="stageTimer">15 min + 5m check</strong></div>
+            <div><span class="mono-label">ENTRY RULE</span><strong id="stageStop">Минимум 7 из 10</strong></div>
+            <div><span class="mono-label">DATA</span><strong id="stageTimer">Binance public feed</strong></div>
           </div>
         </div>
       </div>
@@ -313,12 +303,12 @@
       <div class="panel launch-panel">
         <div>
           <span class="mono-label">$ node server.mjs</span>
-          <h3>Посмотрите SORA в деле на тестовом стенде</h3>
-          <p>Открытое paper-тестирование на пулах Solana: живой терминал <code>127.0.0.1:4173</code> или режим Demo.</p>
+          <h3>Откройте Normal Futures paper desk</h3>
+          <p>По умолчанию откроется Binance USDⓈ-M paper-режим. Для запуска нужен Node.js 22; API-ключи и npm-пакеты не требуются.</p>
         </div>
         <div class="launch-actions">
-          <a class="btn btn-primary" id="footerDesk" href="/">Открыть Paper Desk ↗</a>
-          <a class="btn btn-ghost" id="footerDemo" href="/demo">Запустить Demo</a>
+          <a class="btn btn-primary" id="footerDesk" href="/">Открыть Normal Futures ↗</a>
+          <a class="btn btn-ghost" id="footerDemo" href="/demo">Normal Demo</a>
         </div>
       </div>
     </section>
@@ -332,7 +322,7 @@
         <path d="M126 7 H141 C151 7 151 21 141 21 H135 L149 34"/>
         <path d="M185 34 L198 7 H200 L213 34"/>
       </svg>
-      <span>· Smart Trading System · Active Testbed: Solana Paper</span>
+      <span>· Binance USDⓈ-M Futures · Local paper testbed</span>
     </span>
     <span>Zero external packages · SQLite atomic ledger · <a class="link-btn" href="roadmap.html">Roadmap ↑</a></span>
   </footer>

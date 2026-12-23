@@ -14,6 +14,12 @@ export function createTrials(db) {
   if (!db.prepare('PRAGMA table_info(lab_quotes)').all().some(c=>c.name==='flow')) {
     db.exec('ALTER TABLE lab_quotes ADD COLUMN flow TEXT');
   }
+  db.exec(`CREATE TABLE IF NOT EXISTS shadow_entries (
+    seq INTEGER PRIMARY KEY, created INTEGER NOT NULL, swap_at INTEGER NOT NULL,
+    id TEXT NOT NULL, mint TEXT NOT NULL, name TEXT NOT NULL, contour TEXT NOT NULL,
+    reason TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(id,mint,swap_at,reason)
+  );
+  CREATE INDEX IF NOT EXISTS shadow_recent ON shadow_entries(created DESC,seq DESC)`);
 
   const record=db.prepare('INSERT INTO lab_quotes(opened,time,price,flow) VALUES(?,?,?,?)');
   const current=db.prepare('SELECT * FROM lab_runs WHERE opened=?');
@@ -28,6 +34,9 @@ export function createTrials(db) {
   ) SELECT body FROM buys WHERE seq IN (SELECT seq FROM buys ORDER BY seq DESC LIMIT 20)
     OR json_extract(body,'$.time')=? ORDER BY seq DESC`);
   const all=db.prepare('SELECT body FROM lab_runs');
+  const shadowInsert=db.prepare(`INSERT OR IGNORE INTO shadow_entries
+    (created,swap_at,id,mint,name,contour,reason,body) VALUES(?,?,?,?,?,?,?,?)`);
+  const shadowRows=db.prepare('SELECT body FROM shadow_entries ORDER BY created DESC,seq DESC LIMIT 100');
 
   function append(opened,run,q) {
     stepRun(run,q);
@@ -51,6 +60,12 @@ export function createTrials(db) {
       run=JSON.parse(row.body);
     }
     append(q.opened,run,q);
+  }
+
+  function shadow(event) {
+    if (event?.type!=='SHADOW_ENTRY') return;
+    shadowInsert.run(event.time,event.at,event.id,event.mint,event.name,
+      event.contour || 'EARLY_SNIPE_LITE',event.reason,JSON.stringify(event));
   }
 
   // Once Dynamic is flat, keep the remaining timers on fresh swaps from the
@@ -105,8 +120,9 @@ export function createTrials(db) {
         peak:samples.reduce((best,q)=>Math.max(best,q.price/samples[0].price),1),
         path:comparePath(samples,cents,archive,incident)};
     }).filter(Boolean);
-    return {recorded,summary:totals(all.all().map(r=>JSON.parse(r.body))),
+    return {recorded,shadowCases:shadowRows.all().map(row=>JSON.parse(row.body)),
+      summary:totals(all.all().map(r=>JSON.parse(r.body))),
       examples:scenarios(Math.floor(policy.initial*policy.allocation))};
   }
-  return {observe,report,follow,next:now=>next.get(now-120000)};
+  return {observe,report,follow,next:now=>next.get(now-120000),shadow};
 }
