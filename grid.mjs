@@ -1,7 +1,10 @@
 import {fetchBinanceFutures} from './binance-futures.mjs';
 import {futuresPolicy} from './futures.mjs';
+import {pathState,scheduleFunding,settleFundingDue,unseenPath} from './accounting.mjs';
 
 export const gridPolicy=Object.freeze({
+  // Loses before costs in every backtest, so it opens no new grids. Running grids finish by their rules.
+  newGrids:false,
   marketType:'Binance USDⓈ-M perpetual futures',
   initial:futuresPolicy.initial,interval:futuresPolicy.interval,freshMs:futuresPolicy.freshMs,
   leverage:2,maxActiveGrids:2,maxLayersPerGrid:2,maxGrossExposure:2,
@@ -119,7 +122,7 @@ function closeLot(book,grid,lot,rawPrice,now,type,reason,events) {
   events.push(event(type,reason,grid,lot,now,{price,pnl,realized:lot.realized,closed:true}));
 }
 
-function openLot(book,grid,index,side,now,events) {
+function openLot(book,grid,index,side,market,now,events) {
   if (book.paused||grid.lots.length>=gridPolicy.maxLayersPerGrid||
       grid.lots.some(lot=>lot.entryIndex===index)) return false;
   const equity=gridEquity(book)/100;
@@ -132,70 +135,80 @@ function openLot(book,grid,index,side,now,events) {
   const fee=money(notional*gridPolicy.feeRate*100);
   book.balance-=fee;
   const lot={side,entryIndex:index,targetIndex:side==='LONG'?index+1:index-1,entryPrice:price,
-    qty,notional,opened:now,realized:-fee,nextFundingTime:Number(grid.nextFundingTime)||0};
+    qty,notional,opened:now,realized:-fee,
+    nextFundingTime:scheduleFunding(market,grid.nextFundingTime,now),fundingRate:Number(market.fundingRate)};
   grid.lots.push(lot);
   events.push(event(side==='LONG'?'GRID_LONG':'GRID_SHORT','Grid level '+index+' · target '+lot.targetIndex,
     grid,lot,now,{price,entryFee:fee,entryIndex:index,targetIndex:lot.targetIndex}));
   return true;
 }
 
-function crossedLevels(grid,from,to,book,now,events) {
+function crossedLevels(grid,from,to,book,market,now,events) {
   if (!(from>0)||from===to) return;
   const ascending=to>from;
-  const indexes=Array.from({length:grid.levelCount-1},(_,i)=>i+1);
+  const indexes=Array.from({length:grid.levelCount+1},(_,i)=>i);
   if (!ascending) indexes.reverse();
   for (const index of indexes) {
-    const price=grid.lower+grid.step*index;
+    const edge=index===0||index===grid.levelCount;
+    const price=index===0?grid.lower:index===grid.levelCount?grid.upper:grid.lower+grid.step*index;
     const crossed=ascending?from<price&&to>=price:from>price&&to<=price;
     if (!crossed) continue;
     const closingSide=ascending?'LONG':'SHORT';
     const closing=grid.lots.filter(lot=>lot.side===closingSide&&lot.targetIndex===index);
     for (const lot of closing) closeLot(book,grid,lot,price,now,'GRID_TP','Grid cycle '+lot.entryIndex+' → '+index,events);
-    if (closing.length) continue;
-    if (ascending) openLot(book,grid,index,'SHORT',now,events);
-    else openLot(book,grid,index,'LONG',now,events);
+    if (closing.length||edge) continue;
+    openLot(book,grid,index,ascending?'SHORT':'LONG',market,now,events);
   }
 }
 
-function settleFunding(book,grid,market,now,events) {
-  const rate=Number(market.fundingRate);
-  if (!Number.isFinite(rate)) return;
+function settleFunding(book,grid,market,until,events) {
   for (const lot of grid.lots) {
-    const next=Number(lot.nextFundingTime);
-    if (!(next>0)||now<next) continue;
-    const amount=money(-sign(lot.side)*lot.qty*grid.lastMark*rate*100);
-    if (amount) {
+    settleFundingDue(lot,market,until,rate=>-sign(lot.side)*lot.qty*grid.lastMark*rate*100,(amount,rate,at)=>{
       book.balance+=amount;lot.realized+=amount;
-      events.push(event('GRID_FUNDING','Funding · '+(rate*100).toFixed(4)+'% / 8h',grid,lot,now,
+      events.push(event('GRID_FUNDING','Funding · '+(rate*100).toFixed(4)+'%',grid,lot,at,
         {price:grid.lastMark,pnl:amount,rate}));
-    }
-    const periods=Math.floor((now-next)/(8*60*60*1000))+1;
-    lot.nextFundingTime=next+periods*8*60*60*1000;
+    });
   }
 }
 
-export function processGridMarkets(book,markets,now=Date.now()) {
+// Candle order is unknown: assume the wick against the candle direction came first.
+function pathPoints(segment,mark) {
+  const {time,open,high,low,close}=segment;
+  if (open==null) return (mark>=close?[low,high]:[high,low]).filter(price=>price!=null).map(price=>({time,price}));
+  return [{time,price:open,gap:true},...(close>=open?[low,high,close]:[high,low,close]).map(price=>({time,price}))];
+}
+
+// Moves the grid to a price. A break fills at the boundary, or at the price itself after a gap.
+function moveGrid(book,grid,market,{time,price,gap},events) {
+  settleFunding(book,grid,market,time,events);
+  const clipped=Math.max(grid.lower,Math.min(grid.upper,price));
+  crossedLevels(grid,grid.lastMark,clipped,book,market,time,events);
+  const broken=price!==clipped,fill=broken&&!gap?clipped:price;
+  grid.lastMark=fill;
+  if (!broken) return false;
+  for (const lot of [...grid.lots]) closeLot(book,grid,lot,fill,time,'GRID_STOP','Price broke the fixed grid range',events);
+  events.push(event('GRID_STOP','Grid stopped outside fixed range',grid,null,time,{closed:true,mark:price}));
+  book.cooldowns[grid.symbol]=time+gridPolicy.cooldownMs;
+  book.grids.splice(book.grids.indexOf(grid),1);
+  return true;
+}
+
+export function processGridMarkets(book,markets,now=Date.now(),newGrids=gridPolicy.newGrids) {
   const rows=Array.isArray(markets)?markets:[],bySymbol=new Map(rows.map(row=>[row.symbol,row]));
   const evaluated=rows.map(market=>evaluateGridPair(market,now));
   const events=[];
   for (const grid of [...book.grids]) {
     const market=bySymbol.get(grid.symbol);
     if (!market||market.error||!(Number(market.markPrice)>0)||now-Number(market.asOf)>gridPolicy.freshMs) continue;
-    const mark=Number(market.markPrice),previous=grid.lastMark;
-    grid.lastMark=mark;
+    const mark=Number(market.markPrice);
+    const points=unseenPath(market,grid.path,now).flatMap(segment=>pathPoints(segment,mark));
+    if ([...points,{time:now,price:mark,gap:true}].some(point=>moveGrid(book,grid,market,point,events))) continue;
+    grid.path=pathState(market,now);
     grid.marks=[...(grid.marks||[]),{time:now,price:mark}].slice(-60);
-    settleFunding(book,grid,market,now,events);
-    const clipped=Math.max(grid.lower,Math.min(grid.upper,mark));
-    crossedLevels(grid,previous,clipped,book,now,events);
     grid.nextFundingTime=Number(market.nextFundingTime)||grid.nextFundingTime;
-    if (mark<grid.lower||mark>grid.upper) {
-      for (const lot of [...grid.lots]) closeLot(book,grid,lot,mark,now,'GRID_STOP','Price broke the fixed grid range',events);
-      events.push(event('GRID_STOP','Grid stopped outside fixed range',grid,null,now,{closed:true,mark}));
-      book.cooldowns[grid.symbol]=now+gridPolicy.cooldownMs;
-      book.grids.splice(book.grids.indexOf(grid),1);
-    }
+    for (const lot of grid.lots) if (Number.isFinite(Number(market.fundingRate))) lot.fundingRate=Number(market.fundingRate);
   }
-  if (!book.paused) {
+  if (!book.paused && newGrids) {
     const active=new Set(book.grids.map(grid=>grid.symbol));
     const candidates=evaluated.filter(row=>row.status==='READY'&&!active.has(row.symbol)&&
       Number(book.cooldowns[row.symbol]||0)<=now)
@@ -206,7 +219,7 @@ export function processGridMarkets(book,markets,now=Date.now()) {
       const grid={symbol:row.symbol,opened:now,lower:row.lower,upper:row.upper,step:row.step,
         stepPct:row.stepPct,levelCount:row.levelCount,adx:row.adx,rangePct:row.rangePct,
         lastMark:row.markPrice,marks:[{time:now,price:row.markPrice}],
-        nextFundingTime:Number(market.nextFundingTime)||0,lots:[]};
+        nextFundingTime:Number(market.nextFundingTime)||0,path:pathState(market,now),lots:[]};
       book.grids.push(grid);
       events.push(event('GRID_START','Neutral range grid · '+row.levelCount+' intervals · step '+row.stepPct.toFixed(2)+'%',grid,null,now));
     }
@@ -217,7 +230,7 @@ export function processGridMarkets(book,markets,now=Date.now()) {
   const focus=book.grids[0]?.symbol||listed.find(row=>row.status==='READY')?.symbol||listed[0]?.symbol||null;
   return {evaluated:listed,events,focus,type:book.paused?'PAUSED':events.at(-1)?.type||
     (book.grids.length?'GRID':'WAIT'),reason:book.paused?'Grid paused · open cycles still managed':
-    events.at(-1)?.reason||(book.grids.length?'Neutral grid active':'Waiting for a low-trend range'),asOf:now,
+    events.at(-1)?.reason||(book.grids.length?'Neutral grid active':newGrids?'Waiting for a low-trend range':'New grids are off · losing in backtest'),asOf:now,
     warnings:rows.filter(row=>row.error).map(row=>row.symbol+' · '+row.error)};
 }
 
@@ -254,6 +267,9 @@ export function createGridDesk(db,source=(now)=>fetchBinanceFutures(globalThis.f
     return {...view,scanning,paused:book.paused,book:structuredClone(book),metrics:gridMetrics(book),
       equity:gridEquity(book),policy:gridPolicy,trades:recent.all().map(row=>JSON.parse(row.body))};
   }
+  function fail(error) {
+    view={...view,type:'WAIT',reason:'Grid feed unavailable',error:error.message,warnings:[error.message]};
+  }
   async function scan(snapshot) {
     if (scanning) return;
     scanning=true;
@@ -264,10 +280,10 @@ export function createGridDesk(db,source=(now)=>fetchBinanceFutures(globalThis.f
       commit(candidate,result.events);
       view={...result,source:response.source||'Binance USDⓈ-M public market data'};
     } catch (error) {
-      view={...view,asOf:clock(),type:'WAIT',reason:'Grid feed unavailable',error:error.message,warnings:[error.message]};
+      fail(error);
     } finally {scanning=false;}
   }
-  return {state,scan,scanning:()=>scanning,
+  return {state,scan,fail,scanning:()=>scanning,
     pause(value) {commit({...book,paused:value});view={...view,type:value?'PAUSED':'WAIT',reason:value?'Grid paused · open cycles still managed':'Next grid scan pending'};},
     history:()=>db.prepare('SELECT body FROM grid_trades ORDER BY seq DESC').all().map(row=>JSON.parse(row.body))};
 }

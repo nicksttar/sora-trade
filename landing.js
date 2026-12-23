@@ -47,7 +47,7 @@ const marketPresets = {
     eyebrow: 'PRIMARY MODE · BINANCE USDⓈ-M FUTURES PAPER',
     liveFallback: 'NORMAL FUTURES · SCENARIO DEMO',
     statLabel: 'Виртуальный баланс',
-    statValue: '$50.00',
+    statValue: '$100.00',
     statSub: 'Normal futures paper',
     consensus: 70,
     type: 'WAIT',
@@ -78,26 +78,26 @@ const marketPresets = {
       ['VWAP 2H', '#ffbd51', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
       ['REL VOLUME', '#59df7d', 'M0 -20 L17 -12 V3 Q16 15 0 21 Q-16 15 -17 3 V-12 Z M-9 2 H9 M-9 8 H5'],
       ['TAKER FLOW', '#ff396f', 'M-12 14 L-12 -8 L-18 -2 M-12 -8 L-6 -2 M4 -12 V12 L10 6 M4 12 L-2 6 M16 -14 V14'],
-      ['OPEN INTEREST', '#55f4d0', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
+      ['VOLATILITY', '#55f4d0', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
       ['FUNDING', '#668aff', 'M-20 0 H-10 L-5 -14 L2 14 L8 -9 L13 0 H20'],
       ['SPREAD + TURNOVER', '#4ad5ff', 'M0 -18 A18 18 0 1 0 .1 -18 M-18 0 H18 M0 -18 Q9 0 0 18 M0 -18 Q-9 0 0 18']
     ],
     signals: [
-      { tag: 'READY', msg: '15m EMA20/50 direction check · demo' },
-      { tag: 'READY', msg: '5m EMA9/21 direction check · demo' },
+      { tag: 'READY', msg: '6h EMA20/50 direction check · demo' },
+      { tag: 'READY', msg: '6h price / EMA200 check · demo' },
       { tag: 'WAIT', msg: 'RSI14 momentum check · demo' },
       { tag: 'READY', msg: 'MACD direction check · demo' },
-      { tag: 'READY', msg: '2h VWAP location check · demo' },
+      { tag: 'READY', msg: '6-day VWAP location check · demo' },
       { tag: 'WAIT', msg: 'Relative volume check · demo' },
       { tag: 'READY', msg: 'Taker buy ratio check · demo' },
-      { tag: 'READY', msg: 'Open interest change check · demo' },
+      { tag: 'READY', msg: 'Volatility guard · demo' },
       { tag: 'READY', msg: 'Funding crowding filter · demo' },
       { tag: 'READY', msg: 'Spread and 24h turnover filter · demo' }
     ],
     feed: [
       { tag: 'WAIT', pair: 'BTCUSDT', detail: 'Scenario example · not an execution' },
       { tag: 'WAIT', pair: 'ETHUSDT', detail: 'Long and short scored independently' },
-      { tag: 'WAIT', pair: 'SOLUSDT', detail: 'Score threshold 7/10 · paper only' }
+      { tag: 'WAIT', pair: 'SOLUSDT', detail: 'All 10 checks required · paper only' }
     ]
   }
 };
@@ -105,31 +105,31 @@ const marketPresets = {
 const stagesInfo = {
   SIGNAL: {
     label: 'STAGE 01 · SIGNAL',
-    title: 'Вход при score от 7/10 и пройденных market guards',
-    text: 'LONG и SHORT рассчитываются отдельно по закрытым свечам 5m и 15m. Низкий оборот, широкий spread, неподходящая ATR-волатильность, крайний funding или устаревшие данные блокируют новый вход.',
-    stop: 'Минимум 7 из 10',
-    timer: 'Скан каждые 15 секунд'
+    title: 'Вход, когда совпали все 10 проверок',
+    text: 'LONG и SHORT рассчитываются отдельно после закрытия 6-часовой свечи, около 10 сделок в месяц. Низкий оборот, широкий spread, неподходящая ATR-волатильность, крайний funding или устаревшие данные блокируют новый вход.',
+    stop: '10 из 10',
+    timer: 'Раз в 6 часов'
   },
   OPEN: {
     label: 'STAGE 02 · OPEN',
-    title: 'Плечо 2–5× выбирается по score сигнала',
-    text: 'При 7/10 применяется 2×, при 8/10 — 3×, при 9/10 — 4×, при 10/10 — 5×. Размер позиции ограничен риском на сделку, доступной equity и лимитом суммарной экспозиции.',
-    stop: 'Начальный stop: 1.5 ATR',
-    timer: 'Не более 2 открытых позиций'
+    title: 'Плечо всегда 2×',
+    text: 'Размер позиции подбирается так, чтобы стоп стоил около 1% equity. Он ограничен свободной маржей и суммарной экспозицией 2×.',
+    stop: 'Начальный stop: 3 ATR',
+    timer: 'Не более 4 открытых позиций'
   },
   PARTIAL: {
-    label: 'STAGE 03 · PARTIAL (+1R)',
-    title: 'На 1R закрывается половина позиции',
-    text: 'При достижении первой цели закрывается 50% объёма. Стоп остатка переносится как минимум в безубыток с поправкой на расчётные расходы paper-модели.',
-    stop: 'Не ниже fee-aware break-even',
-    timer: 'На достижении 1R'
+    label: 'STAGE 03 · HOLD',
+    title: 'Позиция держится, пока жив тренд',
+    text: 'Частичной фиксации и лимита времени нет: прибыль стратегии дают редкие длинные движения, а большинство сделок закрывается с небольшим убытком.',
+    stop: 'Стоп только подтягивается',
+    timer: 'Без лимита времени'
   },
   TRAIL: {
     label: 'STAGE 04 · TRAIL',
-    title: 'Остаток сопровождается трейлом 2 ATR',
-    text: 'После частичной фиксации позиция может закрыться по ATR-трейлу, подтверждённому противоположному сигналу или временному лимиту. Все исполнения остаются виртуальными.',
-    stop: 'ATR trail: 2×',
-    timer: 'Максимум 24 часа'
+    title: 'Трейл 5 ATR и выход по развороту',
+    text: 'Stop подтягивается после каждой 6-часовой свечи. Позиция закрывается по нему или при обратном пересечении EMA20/50. Все исполнения остаются виртуальными.',
+    stop: 'ATR trail: 5×',
+    timer: 'Разворот EMA20/50'
   }
 };
 

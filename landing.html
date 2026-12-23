@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="Локальный Binance USDⓈ-M futures paper-тестбенч: 16 USDT-пар, long и short, score-based плечо 2–5×. Без реальных ордеров.">
+  <meta name="description" content="Локальный Binance USDⓈ-M futures paper-тестбенч: 16 USDT-пар, long и short, вход при 10 из 10, плечо 2×. Без реальных ордеров.">
   <title>SORA · Binance Futures Paper Lab</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='48' fill='white'/%3E%3Cpath fill='black' d='M46 27 C27 31 20 43 27 49 C32 54 42 48 48 45 C39 43 34 37 39 31 C41 28 44 27 46 27 Z M19 67 Q39 55 53 45 L65 36 L55 39 L66 33 L62 26 L70 31 L83 23 L72 34 L73 44 L68 37 L57 44 C69 47 71 57 63 65 C58 70 52 73 48 74 C55 68 59 61 57 55 C56 50 49 52 42 55 C33 59 26 63 19 67 Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="landing.css">
@@ -89,7 +89,7 @@
         <dl class="metrics" aria-label="Ключевые параметры">
           <div class="metric">
             <dt id="statModeLabel">Paper-счёт</dt>
-            <dd class="blue" id="statBalance">$50.00 <small id="statModeSub">виртуальный баланс</small></dd>
+            <dd class="blue" id="statBalance">$100.00 <small id="statModeSub">виртуальный баланс</small></dd>
           </div>
           <div class="metric">
             <dt>Цикл анализа</dt>
@@ -100,8 +100,8 @@
             <dd class="blue">16 / 10 <small>long и short</small></dd>
           </div>
           <div class="metric">
-            <dt>Плечо по score</dt>
-            <dd class="orange">2–5× <small>paper-модель</small></dd>
+            <dt>Плечо</dt>
+            <dd class="orange">2× <small>paper-модель</small></dd>
           </div>
         </dl>
       </div>
@@ -174,10 +174,10 @@
           </div>
           <h3>Сигналы в обе стороны</h3>
           <p>
-            Отдельно оцениваются LONG и SHORT по десяти проверкам тренда, импульса, VWAP, объёма, OI и funding.
-            Для входа нужно не меньше 7/10; обязательные фильтры ликвидности и качества данных сохраняются.
+            Отдельно оцениваются LONG и SHORT по десяти проверкам тренда, импульса, VWAP, объёма, волатильности и funding.
+            Для входа после закрытия 6-часовой свечи должны совпасть все десять.
           </p>
-          <footer><code>futures.mjs</code> · 7/10 threshold</footer>
+          <footer><code>futures.mjs</code> · 10/10 required</footer>
         </article>
 
         <article class="panel card">
@@ -198,12 +198,12 @@
             <span class="card-idx">03</span>
           <span class="badge" data-type="PARTIAL">POSITION SIZE</span>
           </div>
-          <h3>Плечо зависит от score</h3>
+          <h3>Плечо всегда 2×</h3>
           <p>
-            Сигнал 7/10 получает 2×, 8/10 — 3×, 9/10 — 4×, 10/10 — 5×. Размер ограничен расчётным риском,
-            доступной equity и общим лимитом экспозиции.
+            Размер считается от стопа: он должен стоить около 1% equity. Учитываются свободная маржа
+            и общий лимит экспозиции.
           </p>
-          <footer><code>futures.mjs</code> · 2×–5×</footer>
+          <footer><code>futures.mjs</code> · 2× fixed</footer>
         </article>
 
         <article class="panel card">
@@ -213,8 +213,8 @@
           </div>
           <h3>Ограниченный риск на позицию</h3>
           <p>
-            Начальный stop рассчитывается от ATR. Notional зависит от плеча и equity, открыто одновременно не более
-            двух контрактов, а суммарная номинальная экспозиция ограничена политикой paper-счёта.
+            Начальный stop рассчитывается от ATR. Одновременно открыто не более
+            четырёх позиций, а суммарная номинальная экспозиция ограничена политикой paper-счёта.
           </p>
           <footer><code>futures.mjs</code> · Risk based sizing</footer>
         </article>
@@ -224,10 +224,10 @@
             <span class="card-idx">05</span>
           <span class="badge" data-type="HOLD">ATR EXIT</span>
           </div>
-          <h3>Частичная фиксация и трейл</h3>
+          <h3>Трейл и выход по развороту</h3>
           <p>
-            После движения на 1R закрывается половина позиции, а стоп остатка переносится как минимум к безубытку
-            с учётом расходов. Остаток сопровождается трейлом 2 ATR; есть предел удержания 24 часа.
+            Начальный stop — 3 ATR. После каждой 6-часовой свечи он подтягивается на 5 ATR от лучшей цены.
+            Позиция закрывается целиком при обратном пересечении EMA20/50.
           </p>
           <footer><code>futures.mjs</code> · ATR stop and trail</footer>
         </article>
@@ -261,38 +261,38 @@
       <div class="panel pipeline-panel">
         <div class="stages" role="tablist" aria-label="Этапы Normal Futures paper-сделки">
           <button type="button" class="stage-card active" data-stage="SIGNAL" role="tab" aria-selected="true">
-            <span class="stage-head"><strong>SIGNAL</strong><span class="badge" data-type="BUY">7/10</span></span>
+            <span class="stage-head"><strong>SIGNAL</strong><span class="badge" data-type="BUY">10/10</span></span>
             <span class="stage-mult">LONG / SHORT</span>
-            <span class="stage-desc">Score от 7 · market guards</span>
+            <span class="stage-desc">Все проверки · 6h close</span>
           </button>
           <button type="button" class="stage-card" data-stage="OPEN" role="tab" aria-selected="false">
-            <span class="stage-head"><strong>OPEN</strong><span class="badge" data-type="STOP">2–5×</span></span>
-            <span class="stage-mult">1.5 ATR</span>
-            <span class="stage-desc">Размер по score · initial stop</span>
+            <span class="stage-head"><strong>OPEN</strong><span class="badge" data-type="STOP">2×</span></span>
+            <span class="stage-mult">3 ATR</span>
+            <span class="stage-desc">Риск около 1% · initial stop</span>
           </button>
           <button type="button" class="stage-card" data-stage="PARTIAL" role="tab" aria-selected="false">
-            <span class="stage-head"><strong>PARTIAL</strong><span class="badge" data-type="PARTIAL">50%</span></span>
-            <span class="stage-mult">+1R</span>
-            <span class="stage-desc">Частичный выход · stop to BE</span>
+            <span class="stage-head"><strong>HOLD</strong><span class="badge" data-type="HOLD">TREND</span></span>
+            <span class="stage-mult">БЕЗ ЛИМИТА</span>
+            <span class="stage-desc">Держим, пока жив тренд</span>
           </button>
           <button type="button" class="stage-card" data-stage="TRAIL" role="tab" aria-selected="false">
-            <span class="stage-head"><strong>TRAIL</strong><span class="badge" data-type="HOLD">2 ATR</span></span>
-            <span class="stage-mult">MAX 24H</span>
-            <span class="stage-desc">Трейл · обратный сигнал</span>
+            <span class="stage-head"><strong>TRAIL</strong><span class="badge" data-type="HOLD">5 ATR</span></span>
+            <span class="stage-mult">EMA20/50</span>
+            <span class="stage-desc">Трейл · разворот тренда</span>
           </button>
         </div>
 
         <div class="stage-detail" id="stageDetail">
           <div class="stage-detail-main">
             <span class="mono-label" id="stageDetailLabel">STAGE 01 · SIGNAL</span>
-            <h3 id="stageDetailTitle">Вход только при направленном score от 7/10</h3>
+            <h3 id="stageDetailTitle">Вход, когда совпали все 10 проверок</h3>
             <p id="stageDetailText">
-              LONG и SHORT оцениваются отдельно по закрытым свечам 5m и 15m. Широкий spread,
+              LONG и SHORT оцениваются отдельно после закрытия 6-часовой свечи. Широкий spread,
               низкий оборот, неподходящая ATR-волатильность, крайний funding и устаревшие данные блокируют вход.
             </p>
           </div>
           <div class="stage-detail-meta">
-            <div><span class="mono-label">ENTRY RULE</span><strong id="stageStop">Минимум 7 из 10</strong></div>
+            <div><span class="mono-label">ENTRY RULE</span><strong id="stageStop">10 из 10</strong></div>
             <div><span class="mono-label">DATA</span><strong id="stageTimer">Binance public feed</strong></div>
           </div>
         </div>

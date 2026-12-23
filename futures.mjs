@@ -1,23 +1,20 @@
 import {fetchBinanceFutures} from './binance-futures.mjs';
+import {pathState,scheduleFunding,settleFundingDue,unseenPath} from './accounting.mjs';
 
+const HOUR=60*60*1000;
 export const futuresPolicy=Object.freeze({
-  initial:5000, interval:15000, freshMs:60000,
-  minScore:7, maxOpen:2, riskPerTrade:.005, minLeverage:2, maxLeverage:5, maxGrossExposure:5,
-  feeRate:.0005, slippage:.0002, minNotional:10,
-  stopAtr:1.5, targetR:1, secondTargetR:2, trailAtr:2, trailAfterSecondR:1.5, maxHoldMs:24*60*60*1000,
-  minQuoteVolume24h:25_000_000, maxSpreadPct:.08,
-  fundingComfort:.0005, fundingHard:.001,
-  minAtrPct:.2, maxAtrPct:3,
+  rules:'trend-6h',initial:10000, interval:15000, freshMs:60000,
+  candleMs:6*HOUR, entryWindowMs:HOUR, warmup:210,
+  minScore:10, maxOpen:4, leverage:2, maxGrossExposure:2, maxPositionExposure:.75,
+  riskPerTrade:.01, maxMinimumRisk:.025, minNotional:10,
+  feeRate:.0005, slippage:.0002,
+  stopAtr:3, trailAtr:5,
+  minQuoteVolume24h:25_000_000, maxSpreadPct:.08, fundingHard:.001, maxAtrPct:13,
   colors:Object.freeze({BTCUSDT:'#f7931a',ETHUSDT:'#627eea',SOLUSDT:'#14f195',
     BNBUSDT:'#f3ba2f',XRPUSDT:'#4b84ff',DOGEUSDT:'#c3a634',ADAUSDT:'#2a7de1',LINKUSDT:'#375bd2',
     ZECUSDT:'#8b6cff',HYPEUSDT:'#39c6a5',NEARUSDT:'#00c08b',SUIUSDT:'#6fbcf0',
     AVAXUSDT:'#e84142',UNIUSDT:'#ff007a',AAVEUSDT:'#b6509e',LTCUSDT:'#345d9d'})
 });
-
-export function leverageForScore(score) {
-  return Math.max(futuresPolicy.minLeverage,Math.min(futuresPolicy.maxLeverage,
-    futuresPolicy.minLeverage+Number(score)-futuresPolicy.minScore));
-}
 
 const sign=side=>side==='LONG'?1:-1;
 const finite=x=>Number.isFinite(Number(x));
@@ -66,84 +63,76 @@ function closedBars(bars,now) {
     .filter(b=>[b.open,b.high,b.low,b.close].every(finite));
 }
 
+// Indicators change only when a 6h candle closes; the desk scans every 15 seconds.
+const indicatorCache=new WeakMap();
+function trendIndicators(source,now) {
+  const saved=indicatorCache.get(source);
+  if (saved && now<saved.validUntil && now>=saved.from) return saved.value;
+  const bars=closedBars(source,now),last=bars.at(-1);
+  if (bars.length<futuresPolicy.warmup) return null;
+  const c=closes(bars),recent=bars.slice(-3),prior=bars.slice(-23,-3),day=bars.slice(-24);
+  const sum=(rows,key)=>rows.reduce((total,b)=>total+key(b),0);
+  const recentVolume=sum(recent,volumeQuote),usual=sum(prior,volumeQuote)/prior.length*3,dayVolume=sum(day,volumeQuote);
+  const a=atr(bars);
+  const value={close:last.close,candleTime:Number(last.closeTime),atr:a,rsi:rsi(c),macd:macd(c),
+    fast:ema(c,20),slow:ema(c,50),regime:ema(c,200),
+    vwap:dayVolume>0?sum(day,b=>(b.high+b.low+b.close)/3*volumeQuote(b))/dayVolume:NaN,
+    volumeRatio:usual>0?recentVolume/usual:NaN,change:last.close-bars.at(-4).close,
+    takerRatio:recentVolume>0?sum(recent,b=>Number(b.takerBuyQuoteVolume)||0)/recentVolume:NaN,
+    strength:Math.abs(last.close-bars.at(-21).close)/a};
+  indicatorCache.set(source,{value,from:value.candleTime,validUntil:value.candleTime+futuresPolicy.candleMs});
+  return value;
+}
+
 export function evaluateFuturesPair(market,now=Date.now()) {
   const empty={symbol:market?.symbol||'—',asOf:market?.asOf||0,side:'WAIT',status:'WAIT',
-    reason:market?.error||'Waiting for exchange data',longScore:0,shortScore:0,checks:[],bars:[],atr:NaN};
+    reason:market?.error||'Waiting for exchange data',longScore:0,shortScore:0,checks:[],bars:[],atr:NaN,trend:0,strength:0};
   if (!market || market.error) return {...empty,reason:market?.error||empty.reason};
-  const five=closedBars(market.bars5m,now),fifteen=closedBars(market.bars15m,now);
-  const mark=Number(market.markPrice);
-  if (five.length<35 || fifteen.length<55 || !(mark>0)) return {...empty,reason:'Insufficient closed candles'};
-  const last5=five.at(-1),last15=fifteen.at(-1);
-  if (now-Number(last5.closeTime)>6*60_000 || now-Number(last15.closeTime)>18*60_000)
-    return {...empty,asOf:market.asOf,reason:'Stale candle feed',bars:five};
-  const c5=closes(five),c15=closes(fifteen),a=atr(five),r=rsi(c5);
-  const mac=macd(c5),fast5=ema(c5,9),slow5=ema(c5,21),fast15=ema(c15,20),slow15=ema(c15,50);
-  const recent=five.slice(-3),prior=five.slice(-23,-3);
-  const recentVolume=recent.reduce((s,b)=>s+volumeQuote(b),0);
-  const averageThree=prior.reduce((s,b)=>s+volumeQuote(b),0)/Math.max(prior.length/3,1);
-  const volumeRatio=averageThree>0?recentVolume/averageThree:0;
-  const takerTotal=recent.reduce((s,b)=>s+volumeQuote(b),0);
-  const takerBuy=recent.reduce((s,b)=>s+(Number(b.takerBuyQuoteVolume)||0),0);
-  const takerRatio=takerTotal>0?takerBuy/takerTotal:NaN;
-  const vwapBars=five.slice(-24);
-  const vwapDen=vwapBars.reduce((s,b)=>s+volumeQuote(b),0);
-  const vwap=vwapDen?vwapBars.reduce((s,b)=>s+((b.high+b.low+b.close)/3)*volumeQuote(b),0)/vwapDen:NaN;
-  const shortReturn=(last5.close/five.at(-4).close-1)*100;
-  const oi=(market.openInterest||[]).filter(o=>Number(o.value)>0).sort((a,b)=>a.time-b.time);
-  const oiChange=oi.length>=2?(oi.at(-1).value/oi[0].value-1)*100:NaN;
-  const funding=Number(market.fundingRate);
-  const spread=Number(market.spreadPct),quoteVolume=Number(market.quoteVolume24h);
-  const atrPct=a/mark*100;
+  const five=closedBars(market.bars5m,now),mark=Number(market.markPrice);
+  const chartBars=five.map(b=>({minute:Math.floor(b.openTime/60_000),open:b.open,high:b.high,low:b.low,
+    price:b.close,volume:volumeQuote(b)}));
+  const i=mark>0&&market.bars6h?trendIndicators(market.bars6h,now):null;
+  if (!i) return {...empty,reason:'Insufficient closed 6h candles',bars:chartBars};
+  if (now-i.candleTime>futuresPolicy.candleMs+10*60_000) return {...empty,reason:'Stale candle feed',bars:chartBars};
+  const funding=Number(market.fundingRate),spread=Number(market.spreadPct),quoteVolume=Number(market.quoteVolume24h);
+  const atrPct=i.atr/i.close*100,p=futuresPolicy;
+  const both=ok=>({long:ok,short:ok});
   const checks=[
-    {key:'TREND_15M',label:'15m trend',long:fast15>slow15,short:fast15<slow15,
-      value:fast15>slow15?'EMA20 > EMA50':fast15<slow15?'EMA20 < EMA50':'EMA20 ≈ EMA50',target:'EMA20 / EMA50'},
-    {key:'TREND_5M',label:'5m trend',long:fast5>slow5,short:fast5<slow5,
-      value:fast5>slow5?'EMA9 > EMA21':fast5<slow5?'EMA9 < EMA21':'EMA9 ≈ EMA21',target:'EMA9 / EMA21'},
-    {key:'RSI',label:'RSI 14',long:r>=55,short:r<=45,value:r.toFixed(1),target:'Long ≥55 · Short ≤45'},
-    {key:'MACD',label:'MACD',long:mac.value>0&&mac.value>=mac.prior,short:mac.value<0&&mac.value<=mac.prior,
-      value:mac.value>0?'positive':mac.value<0?'negative':'flat',target:'Histogram agrees and expands'},
-    {key:'VWAP',label:'VWAP 2h',long:mark>vwap,short:mark<vwap,
-      value:mark>vwap?'Price above VWAP':'Price below VWAP',target:'Direction agrees with VWAP'},
-    {key:'VOLUME',label:'Relative volume',long:volumeRatio>=1.2&&shortReturn>0,
-      short:volumeRatio>=1.2&&shortReturn<0,value:volumeRatio.toFixed(2)+'×',target:'≥1.20× with direction'},
-    {key:'TAKER_FLOW',label:'Taker flow',long:takerRatio>=.55,short:takerRatio<=.45,
-      value:Number.isFinite(takerRatio)?(takerRatio*100).toFixed(1)+'% buys':'unknown',target:'Long ≥55% · Short ≤45%'},
-    {key:'OPEN_INTEREST',label:'Open interest',long:oiChange>=.15&&shortReturn>0,
-      short:oiChange>=.15&&shortReturn<0,value:Number.isFinite(oiChange)?(oiChange>=0?'+':'')+oiChange.toFixed(2)+'%':'unknown',
-      target:'OI +0.15% with price direction'},
-    {key:'FUNDING',label:'Funding crowding',long:funding<=futuresPolicy.fundingComfort,
-      short:funding>=-futuresPolicy.fundingComfort,
-      value:Number.isFinite(funding)?(funding*100).toFixed(4)+'% / 8h':'unknown',target:'Avoid crowded side'},
-    {key:'LIQUIDITY',label:'Spread + turnover',long:spread<=futuresPolicy.maxSpreadPct&&quoteVolume>=futuresPolicy.minQuoteVolume24h,
-      short:spread<=futuresPolicy.maxSpreadPct&&quoteVolume>=futuresPolicy.minQuoteVolume24h,
-      value:spread.toFixed(3)+'% · $'+Math.round(quoteVolume/1e6)+'M / 24h',
-      target:'Spread ≤0.08% · turnover ≥$25M'}
+    {key:'TREND_6H',label:'6h trend',long:i.fast>i.slow,short:i.fast<i.slow,
+      value:i.fast>i.slow?'EMA20 > EMA50':i.fast<i.slow?'EMA20 < EMA50':'EMA20 ≈ EMA50',target:'EMA20 / EMA50'},
+    {key:'REGIME',label:'Long-term trend',long:i.close>i.regime,short:i.close<i.regime,
+      value:i.close>i.regime?'Price above EMA200':'Price below EMA200',target:'6h close / EMA200'},
+    {key:'RSI',label:'RSI 14',long:i.rsi>=55,short:i.rsi<=45,value:i.rsi.toFixed(1),target:'Long ≥55 · Short ≤45'},
+    {key:'MACD',label:'MACD',long:i.macd.value>0&&i.macd.value>=i.macd.prior,short:i.macd.value<0&&i.macd.value<=i.macd.prior,
+      value:i.macd.value>0?'positive':i.macd.value<0?'negative':'flat',target:'Histogram agrees and expands'},
+    {key:'VWAP',label:'VWAP 6 days',long:i.close>i.vwap,short:i.close<i.vwap,
+      value:i.close>i.vwap?'Price above VWAP':'Price below VWAP',target:'Direction agrees with VWAP'},
+    {key:'VOLUME',label:'Relative volume',long:i.volumeRatio>=1.2&&i.change>0,short:i.volumeRatio>=1.2&&i.change<0,
+      value:Number.isFinite(i.volumeRatio)?i.volumeRatio.toFixed(2)+'×':'unknown',target:'≥1.20× with direction'},
+    {key:'TAKER_FLOW',label:'Taker flow',long:i.takerRatio>=.51,short:i.takerRatio<=.49,
+      value:Number.isFinite(i.takerRatio)?(i.takerRatio*100).toFixed(1)+'% buys':'unknown',target:'Long ≥51% · Short ≤49%'},
+    {key:'VOLATILITY',label:'Volatility guard',...both(atrPct<=p.maxAtrPct),
+      value:Number.isFinite(atrPct)?atrPct.toFixed(2)+'% ATR':'unknown',target:'6h ATR ≤'+p.maxAtrPct+'%'},
+    {key:'FUNDING',label:'Funding guard',long:funding<=p.fundingHard,short:funding>=-p.fundingHard,
+      value:Number.isFinite(funding)?(funding*100).toFixed(4)+'%':'unknown',target:'Avoid crowded side beyond 0.10%'},
+    {key:'LIQUIDITY',label:'Liquidity guard',...both(spread<=p.maxSpreadPct&&quoteVolume>=p.minQuoteVolume24h),
+      value:spread.toFixed(3)+'% · $'+Math.round(quoteVolume/1e6)+'M / 24h',target:'Spread ≤0.08% · turnover ≥$25M'}
   ];
-  const longScore=checks.filter(check=>check.long).length;
-  const shortScore=checks.filter(check=>check.short).length;
-  const hardReason=spread>futuresPolicy.maxSpreadPct?'Spread above 0.08%':
-    quoteVolume<futuresPolicy.minQuoteVolume24h?'24h turnover below $25M':
-    atrPct<futuresPolicy.minAtrPct?'Volatility too low':
-    atrPct>futuresPolicy.maxAtrPct?'Volatility too high':'';
-  const missing=[takerRatio,oiChange,funding,spread,quoteVolume,a,r,vwap,mac.value].some(value=>!Number.isFinite(value));
-  let side='WAIT',reason='No side reached '+futuresPolicy.minScore+'/10';
+  const longScore=checks.filter(check=>check.long).length,shortScore=checks.filter(check=>check.short).length;
+  const missing=[i.takerRatio,i.volumeRatio,i.vwap,i.atr,i.rsi,i.macd.value,funding,spread,quoteVolume].some(v=>!Number.isFinite(v));
+  const hardReason=spread>p.maxSpreadPct?'Spread above 0.08%':quoteVolume<p.minQuoteVolume24h?'24h turnover below $25M':
+    atrPct>p.maxAtrPct?'Volatility too high':'';
+  const candidate=longScore>=p.minScore?'LONG':shortScore>=p.minScore?'SHORT':'WAIT';
+  let side='WAIT',reason='No side passed all '+p.minScore+' checks';
   if (missing) reason='Incomplete derivatives or candle data';
   else if (hardReason) reason=hardReason;
-  else if (longScore>=futuresPolicy.minScore && longScore>shortScore && funding>futuresPolicy.fundingHard)
-    reason='Funding crowded long';
-  else if (shortScore>=futuresPolicy.minScore && shortScore>longScore && funding< -futuresPolicy.fundingHard)
-    reason='Funding crowded short';
-  else if (longScore>=futuresPolicy.minScore && longScore>shortScore) {
-    side='LONG';reason='Long '+longScore+'/10';
-  } else if (shortScore>=futuresPolicy.minScore && shortScore>longScore) {
-    side='SHORT';reason='Short '+shortScore+'/10';
-  }
-  const blocked=!!hardReason||reason.startsWith('Funding crowded');
-  return {symbol:market.symbol,asOf:market.asOf,side,status:side==='WAIT'?blocked?'BLOCK':'WAIT':side,
+  else if (candidate!=='WAIT' && now-i.candleTime>p.entryWindowMs)
+    reason=candidate+' setup · entry window closed · next 6h close '+new Date(i.candleTime+1+p.candleMs).toISOString().slice(11,16)+' UTC';
+  else if (candidate!=='WAIT') {side=candidate;reason=(side==='LONG'?'Long ':'Short ')+'10/10 on 6h close';}
+  return {symbol:market.symbol,asOf:market.asOf,side,status:side==='WAIT'?hardReason&&!missing?'BLOCK':'WAIT':side,
     reason,longScore,shortScore,checks,markPrice:mark,fundingRate:funding,nextFundingTime:market.nextFundingTime,
-    spreadPct:spread,quoteVolume24h:quoteVolume,atr:a,atrPct,candleTime:last5.closeTime,
-    bars:five.map(b=>({minute:Math.floor(b.openTime/60_000),open:b.open,high:b.high,low:b.low,
-      price:b.close,volume:volumeQuote(b)}))};
+    spreadPct:spread,quoteVolume24h:quoteVolume,atr:i.atr,atrPct,candleTime:i.candleTime,
+    trend:Math.sign(i.fast-i.slow),strength:i.strength,bars:chartBars};
 }
 
 export function initialFuturesBook() {
@@ -185,14 +174,6 @@ export function futuresPositionMetrics(p) {
     roiPct:margin>0?netCents/margin:0};
 }
 
-function breakEvenStop(p) {
-  const fee=futuresPolicy.feeRate,slippage=futuresPolicy.slippage,direction=sign(p.side);
-  const exitFill=p.side==='LONG'
-    ? p.entryPrice*(1+fee)/(1-fee)
-    : p.entryPrice*(1-fee)/(1+fee);
-  return exitFill/(1-direction*slippage);
-}
-
 function closeQuantity(book,p,qty,rawPrice,now,type,reason,events) {
   const amount=Math.min(p.qty,qty);
   if (!(amount>0)) return false;
@@ -214,100 +195,106 @@ function closeQuantity(book,p,qty,rawPrice,now,type,reason,events) {
   return closed;
 }
 
-function settleFunding(book,p,market,now,events) {
-  const rate=Number(market.fundingRate), next=Number(p.nextFundingTime);
-  if (!Number.isFinite(rate) || !(next>0) || now<next) return;
-  const amount=money(-sign(p.side)*p.qty*p.mark*rate*100);
-  if (amount) {
+function settleFunding(book,p,market,until,price,events) {
+  settleFundingDue(p,market,until,rate=>-sign(p.side)*p.qty*price*rate*100,(amount,rate,at)=>{
     book.balance+=amount;p.realized+=amount;
-    events.push(event('FUNDING','Funding settlement · '+(rate*100).toFixed(4)+'%',p,now,{pnl:amount,rate}));
+    events.push(event('FUNDING','Funding settlement · '+(rate*100).toFixed(4)+'%',p,at,{pnl:amount,rate}));
+  });
+}
+
+// The trail moves once per 6h close, using the extreme reached since entry.
+function rollTrail(p,time,signal) {
+  const size=futuresPolicy.candleMs,period=Math.floor(time/size);
+  if (!Number.isFinite(p.trailPeriod)) {p.trailPeriod=period;return;}
+  if (period<=p.trailPeriod || !Number.isFinite(signal?.atr) || signal.candleTime+1<period*size) return;
+  const distance=futuresPolicy.trailAtr*signal.atr;
+  p.stopPrice=p.side==='LONG'?Math.max(p.stopPrice,p.high-distance):Math.min(p.stopPrice,p.low+distance);
+  p.trailPeriod=period;
+}
+
+// `open` is null for the rest of an already started minute: then the level was crossed, not gapped over.
+function hitStop(book,p,{open,high,low},at,signal,events) {
+  const long=p.side==='LONG',adverse=long?low:high;
+  if (adverse==null || (long?adverse>p.stopPrice:adverse<p.stopPrice)) return false;
+  const fill=open==null?p.stopPrice:long?Math.min(p.stopPrice,open):Math.max(p.stopPrice,open);
+  const trailed=Number.isFinite(p.initialStop)&&p.stopPrice!==p.initialStop;
+  closeQuantity(book,p,p.qty,fill,at,'STOP',trailed?'ATR trailing stop':'Initial ATR stop',events);
+  if (signal?.candleTime) book.lastEntryCandle[p.symbol]=signal.candleTime;
+  return true;
+}
+
+function replayPath(book,p,market,signal,now,events) {
+  for (const segment of unseenPath(market,p.path,now)) {
+    settleFunding(book,p,market,segment.time,segment.open??p.mark,events);
+    rollTrail(p,segment.time,signal);
+    if (hitStop(book,p,segment,segment.time,signal,events)) return true;
+    p.mark=segment.close;
+    p.high=Math.max(p.high,segment.high??p.high);p.low=Math.min(p.low,segment.low??p.low);
   }
-  const periods=Math.floor((now-next)/(8*60*60*1000))+1;
-  p.nextFundingTime=next+periods*8*60*60*1000;
+  return false;
 }
 
 function updateOpenPositions(book,evaluated,rawMarkets,now,events) {
   for (const p of [...book.positions]) {
     const market=rawMarkets.get(p.symbol), signal=evaluated.get(p.symbol);
     if (!market || market.error || !(Number(market.markPrice)>0) || now-Number(market.asOf)>futuresPolicy.freshMs) continue;
-    if (!Number.isFinite(p.target2)) {
-      const oneR=Math.abs(Number(p.target1)-Number(p.entryPrice));
-      p.target2=p.entryPrice+sign(p.side)*oneR*futuresPolicy.secondTargetR/futuresPolicy.targetR;
-    }
-    p.scaled2=!!p.scaled2;
-    const mark=Number(market.markPrice);p.mark=mark;p.high=Math.max(p.high,mark);p.low=Math.min(p.low,mark);
-    settleFunding(book,p,market,now,events);
-    if (p.partial && Number.isFinite(signal?.atr)) {
-      const trailAtr=p.scaled2?futuresPolicy.trailAfterSecondR:futuresPolicy.trailAtr;
-      const trail=p.side==='LONG'?p.high-trailAtr*signal.atr:p.low+trailAtr*signal.atr;
-      p.stopPrice=p.side==='LONG'?Math.max(p.stopPrice,trail):Math.min(p.stopPrice,trail);
-    }
-    const stopped=p.side==='LONG'?mark<=p.stopPrice:mark>=p.stopPrice;
-    if (stopped) {
-      closeQuantity(book,p,p.qty,mark,now,'STOP',p.partial?'ATR trailing stop':'Initial ATR stop',events);
+    if (replayPath(book,p,market,signal,now,events)) continue;
+    p.path=pathState(market,now);
+    const mark=Number(market.markPrice);p.mark=mark;
+    settleFunding(book,p,market,now,mark,events);
+    if (Number.isFinite(Number(market.fundingRate))) p.fundingRate=Number(market.fundingRate);
+    rollTrail(p,now,signal);
+    if (hitStop(book,p,{open:mark,high:mark,low:mark},now,signal,events)) continue;
+    p.high=Math.max(p.high,mark);p.low=Math.min(p.low,mark);
+    if (p.rules!==futuresPolicy.rules) {
+      closeQuantity(book,p,p.qty,mark,now,'CLOSE','Previous strategy retired',events);
       continue;
     }
-    const reachedFirst=p.side==='LONG'?mark>=p.target1:mark<=p.target1;
-    const reachedSecond=p.side==='LONG'?mark>=p.target2:mark<=p.target2;
-    if (!p.partial && reachedFirst) {
-      const closed=closeQuantity(book,p,p.qty*.5,mark,now,'PARTIAL','1R · 50% closed',events);
-      if (closed) continue;
-      p.partial=true;
-      const protectedStop=breakEvenStop(p);
-      p.stopPrice=p.side==='LONG'?Math.max(p.stopPrice,protectedStop):Math.min(p.stopPrice,protectedStop);
-      if (!reachedSecond) continue;
-    }
-    if (p.partial && !p.scaled2 && reachedSecond) {
-      const closed=closeQuantity(book,p,p.qty*.5,mark,now,'PARTIAL','2R · 50% of remainder closed',events);
-      if (!closed) {
-        p.scaled2=true;
-        p.stopPrice=p.side==='LONG'?Math.max(p.stopPrice,p.target1):Math.min(p.stopPrice,p.target1);
-      }
-      continue;
-    }
-    if (signal && signal.side!==p.side && (p.side==='LONG'?signal.shortScore:signal.longScore)>=futuresPolicy.minScore) {
-      closeQuantity(book,p,p.qty,mark,now,'CLOSE','Opposite signal '+(p.side==='LONG'?signal.shortScore:signal.longScore)+'/10',events);
-      continue;
-    }
-    if (now-p.opened>=futuresPolicy.maxHoldMs) {
-      closeQuantity(book,p,p.qty,mark,now,'CLOSE','24h time limit',events);
-    }
+    if (signal?.trend===-sign(p.side)) closeQuantity(book,p,p.qty,mark,now,'CLOSE','6h trend reversed · EMA20/50',events);
   }
+}
+
+export function futuresUsedMargin(book) {
+  return book.positions.reduce((sum,p)=>sum+p.qty*p.entryPrice/Math.max(1,Number(p.leverage)||1),0);
 }
 
 function openPosition(book,signal,market,now,events) {
   const equity=futuresEquity(book)/100;
   const used=book.positions.reduce((sum,p)=>sum+p.qty*p.mark,0);
   const available=Math.max(0,equity*futuresPolicy.maxGrossExposure-used);
-  const distance=Math.max(signal.atr*futuresPolicy.stopAtr,signal.markPrice*.0015);
-  const score=signal.side==='LONG'?signal.longScore:signal.shortScore;
-  const leverage=leverageForScore(score),riskCapPct=futuresPolicy.riskPerTrade*leverage*100;
-  const riskBudget=equity*futuresPolicy.riskPerTrade*leverage;
+  const {leverage,riskPerTrade}=futuresPolicy,distance=signal.atr*futuresPolicy.stopAtr;
   const entryPrice=executionPrice(signal.markPrice,signal.side,true);
+  if (!(distance>0) || distance>=entryPrice*.4) return false;
   const plannedStop=entryPrice-sign(signal.side)*distance;
   const stopFill=executionPrice(plannedStop,signal.side,false);
   const stopLossPerUnit=Math.max(0,-sign(signal.side)*(stopFill-entryPrice))+
     entryPrice*futuresPolicy.feeRate+stopFill*futuresPolicy.feeRate;
   const stopRiskRate=stopLossPerUnit/entryPrice;
-  if (!(stopRiskRate>0) || !Number.isFinite(stopRiskRate)) return false;
-  const notional=Math.min(riskBudget/stopRiskRate,equity*leverage,available);
+  // Isolated margin of all positions plus the entry fee must fit into equity.
+  const freeMargin=Math.max(0,equity-futuresUsedMargin(book));
+  const marginCap=freeMargin/(1/leverage+futuresPolicy.feeRate);
+  const cap=Math.min(marginCap,available,equity*futuresPolicy.maxPositionExposure);
+  let notional=Math.min(equity*riskPerTrade/stopRiskRate,cap),riskCapPct=riskPerTrade*100;
+  // A small account may need the exchange-size minimum; accept it only while the stop risk stays bounded.
+  if (notional<futuresPolicy.minNotional && cap>=futuresPolicy.minNotional &&
+      futuresPolicy.minNotional*stopRiskRate<=equity*futuresPolicy.maxMinimumRisk) {
+    notional=futuresPolicy.minNotional;riskCapPct=futuresPolicy.maxMinimumRisk*100;
+  }
   if (notional<futuresPolicy.minNotional) return false;
   const price=entryPrice,qty=notional/price;
   const fee=money(notional*futuresPolicy.feeRate*100);
   book.balance-=fee;
-  const stopDistance=distance;
   const stopRiskCents=money(qty*stopLossPerUnit*100),stopRiskPct=equity>0?stopRiskCents/equity:0;
   const position={symbol:signal.symbol,side:signal.side,opened:now,entryPrice:price,mark:signal.markPrice,
-    qty,initialQty:qty,notional,stopPrice:price-sign(signal.side)*stopDistance,
-    target1:price+sign(signal.side)*stopDistance*futuresPolicy.targetR,
-    target2:price+sign(signal.side)*stopDistance*futuresPolicy.secondTargetR,
-    high:signal.markPrice,low:signal.markPrice,partial:false,scaled2:false,realized:-fee,
+    qty,initialQty:qty,notional,stopPrice:plannedStop,initialStop:plannedStop,rules:futuresPolicy.rules,
+    trailPeriod:Math.floor(now/futuresPolicy.candleMs),high:signal.markPrice,low:signal.markPrice,realized:-fee,
     score:signal.side==='LONG'?signal.longScore:signal.shortScore,
-    leverage,riskCapPct,stopRiskPct,atr:signal.atr,nextFundingTime:Number(market.nextFundingTime)||0};
+    leverage,riskCapPct,stopRiskPct,atr:signal.atr,nextFundingTime:scheduleFunding(market,0,now),
+    fundingRate:Number(market.fundingRate),path:pathState(market,now)};
   book.positions.push(position);
   book.lastEntryCandle[signal.symbol]=signal.candleTime;
-  events.push(event(signal.side,'10-factor score '+position.score+'/10 · stop risk '+stopRiskPct.toFixed(2)+'% · '+leverage+'× paper',position,now,
-    {price,entryFee:fee,stopPrice:position.stopPrice,target1:position.target1,stopRiskCents,stopRiskPct}));
+  events.push(event(signal.side,'6h trend '+position.score+'/10 · stop risk '+stopRiskPct.toFixed(2)+'% · '+leverage+'× paper',position,now,
+    {price,entryFee:fee,stopPrice:position.stopPrice,stopRiskCents,stopRiskPct}));
   return true;
 }
 
@@ -320,7 +307,7 @@ export function processFuturesMarkets(book,markets,now=Date.now()) {
   updateOpenPositions(book,bySymbol,rawBySymbol,now,events);
   if (!book.paused) {
     const candidates=evaluated.filter(row=>row.side==='LONG'||row.side==='SHORT')
-      .sort((a,b)=>Math.max(b.longScore,b.shortScore)-Math.max(a.longScore,a.shortScore));
+      .sort((a,b)=>b.strength-a.strength);
     for (const signal of candidates) {
       if (book.positions.length>=futuresPolicy.maxOpen) break;
       if (book.positions.some(p=>p.symbol===signal.symbol)) continue;
@@ -366,8 +353,13 @@ export function createFuturesDesk(db,source=(now)=>fetchBinanceFutures(globalThi
       position.symbol,futuresPositionMetrics(position)
     ]));
     return {...view,markets,scanning,paused:book.paused,book:structuredClone(book),positionMetrics,equity:futuresEquity(book),
+      usedMargin:Math.round(futuresUsedMargin(book)*100),
       policy:futuresPolicy,focus:focus?.symbol||view.focus,signal:focus,
       trades:recent.all().map(row=>JSON.parse(row.body))};
+  }
+  // Keep asOf at the last good snapshot so stale prices never look fresh.
+  function fail(error) {
+    view={...view,type:'WAIT',reason:'Binance feed unavailable',error:error.message,warnings:[error.message]};
   }
   async function scan(snapshot) {
     if (scanning) return;
@@ -380,11 +372,10 @@ export function createFuturesDesk(db,source=(now)=>fetchBinanceFutures(globalThi
       view={...result,source:response.source||'Binance USDⓈ-M public market data',
         markets:response.markets,evaluated:result.evaluated,warnings:[...(response.warnings||[]),...result.warnings]};
     } catch (error) {
-      view={...view,asOf:clock(),type:'WAIT',reason:'Binance feed unavailable',error:error.message,
-        warnings:[error.message]};
+      fail(error);
     } finally {scanning=false;}
   }
-  return {state,scan,scanning:()=>scanning,
+  return {state,scan,fail,scanning:()=>scanning,
     pause(value) {commit({...book,paused:value});view={...view,type:value?'PAUSED':'WAIT',reason:value?'Normal paper paused':'Next Normal scan pending'};},
     history:()=>db.prepare('SELECT body FROM normal_trades ORDER BY seq DESC').all().map(row=>JSON.parse(row.body))};
 }

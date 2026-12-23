@@ -725,9 +725,9 @@ function renderNormalPulse(panel) {
   const filtered=all.filter(row=>Math.max(row.longScore,row.shortScore)>=normalPulseMinScore);
   if (!filtered.some(row=>row.symbol===normalPulseSelected)) normalPulseSelected=null;
   panel.append(node('p','Latest Normal scan · '+(normalState?.asOf?stamp(normalState.asOf)+' UTC':'waiting for first scan')+
-    ' · pairs sorted by best directional score · entry threshold 7/10.'));
+    ' · pairs sorted by best directional score · entry needs 10/10 on a fresh 6h close.'));
   const filters=node('div',null,'normal-pulse-filters');
-  for (const [threshold,label] of [[0,'All'],[5,'5/10+'],[7,'7/10+']]) {
+  for (const [threshold,label] of [[0,'All'],[7,'7/10+'],[10,'10/10']]) {
     const button=node('button',label,threshold===normalPulseMinScore?'active':'');
     button.type='button';button.setAttribute('aria-pressed',String(threshold===normalPulseMinScore));
     button.onclick=()=>{normalPulseMinScore=threshold;openNormalDetails('Pulse')};
@@ -757,14 +757,13 @@ function renderNormalPulse(panel) {
     const bars=market.bars||[];
     const changeAt=back=>bars.length>back&&bars.at(-back-1)?.price>0
       ? pct((bars.at(-1).price/bars.at(-back-1).price-1)*100):'—';
-    const oi=market.checks?.find(row=>row.key==='OPEN_INTEREST')?.value||'unknown';
     const metrics=[
       ['Mark price',Number.isFinite(market.markPrice)?priceText(market.markPrice):'—'],
       ['5m move',changeAt(1)],['15m move',changeAt(3)],
-      ['Funding',Number.isFinite(market.fundingRate)?(market.fundingRate*100).toFixed(4)+'% / 8h':'unknown'],
-      ['Open interest',oi],['Spread',Number.isFinite(market.spreadPct)?market.spreadPct.toFixed(3)+'%':'unknown'],
+      ['Funding',Number.isFinite(market.fundingRate)?(market.fundingRate*100).toFixed(4)+'%':'unknown'],
+      ['Last 6h close',market.candleTime?stamp(market.candleTime+1)+' UTC':'—'],['Spread',Number.isFinite(market.spreadPct)?market.spreadPct.toFixed(3)+'%':'unknown'],
       ['24h turnover',Number.isFinite(market.quoteVolume24h)?usdValue(market.quoteVolume24h):'unknown'],
-      ['ATR',Number.isFinite(market.atrPct)?market.atrPct.toFixed(2)+'%':'unknown']
+      ['6h ATR',Number.isFinite(market.atrPct)?market.atrPct.toFixed(2)+'%':'unknown']
     ];
     const metricGrid=node('div',null,'normal-pulse-metrics');
     for (const [label,value] of metrics) {
@@ -865,8 +864,10 @@ function renderGridPanel(panel) {
       pause.disabled=false;
     }
   };
-  controls.append(pause,node('span',(grid.paused?'PAUSED · ':'RUNNING · ')+stamp(grid.asOf||Date.now())));
+  controls.append(pause,node('span',(grid.paused?'PAUSED · ':'RUNNING · ')+(grid.asOf?stamp(grid.asOf):'waiting for first scan')));
   panel.append(controls);
+  if (policy.newGrids===false) panel.append(node('p','New grids are off: Grid lost money before costs in every backtest. A running grid finishes by its own rules.','orange'));
+  if (grid.error) panel.append(node('p','Feed error · '+grid.error,'red'));
   panel.append(node('p','Equity '+dollars(grid.equity)+' · cash '+dollars(book.balance)+' · closed cycles '+book.wins+'W / '+book.losses+'L · '+
     book.grids.length+' / '+policy.maxActiveGrids+' active grids · leverage '+policy.leverage+'× · margin = notional / 2 · gross cap '+policy.maxGrossExposure+'× equity'));
   const link=node('a','Download grid paper history ↓');link.href='/api/grid/history';panel.append(link);
@@ -918,20 +919,21 @@ const guideSections=[
       {title:'Два независимых режима',items:[
         'Normal Futures ищет направленные сделки LONG или SHORT по десяти проверкам.',
         'Futures Grid ставит виртуальные LONG/SHORT циклы на уровнях в диапазоне.',
-        'У режимов отдельные paper-счета по $50: позиции, equity и статистика не смешиваются.'
+        'У режимов отдельные paper-счета по $100: позиции, equity и статистика не смешиваются.'
       ]},
       {title:'Как читать результат',text:'Equity включает cash, открытый P&L и оценочные расходы закрытия. ROI позиции считается относительно расчётной маржи. Win rate и итоговая equity описывают только записанный paper-период и не доказывают будущую доходность.'}
     ]},
   {id:'normal',label:'Normal Futures',title:'Направленная стратегия Normal Futures',
-    intro:'Пары Binance USDT perpetual оцениваются отдельно для LONG и SHORT. Новый вход возможен при score от 7/10, свежих данных и пройденных market guards.',
+    intro:'Пары Binance USDT perpetual оцениваются отдельно для LONG и SHORT. Решение принимается после закрытия 6-часовой свечи: вход возможен, только если совпали все 10 проверок. Обычно это около 10 сделок в месяц на все пары.',
     blocks:[
-      {title:'Десять проверок',text:'Тренд EMA на 15m и 5m, RSI, MACD, VWAP, относительный объём, taker flow, open interest, funding и ликвидность. Score выбирает сторону и плечо.'},
-      {title:'Плечо и размер',text:'Score 7/10 → 2×, 8/10 → 3×, 9/10 → 4×, 10/10 → 5×. Размер позиции считается от стопа, риска и расходов; он не обязан равняться всей equity × плечо. Общий notional ограничен 5× equity.'},
-      {title:'Пример',example:'При notional $100 и плече 3× расчётная маржа — около $33.33. Движение цены на +2% даёт примерно +$2 gross P&L и около +6% ROI на маржу до комиссии, проскальзывания и funding. Плечо повторно к денежному P&L не умножается.'}
+      {title:'Десять проверок',text:'По 6-часовым свечам: EMA20/50, цена относительно EMA200, RSI, MACD, VWAP за 6 дней, относительный объём и taker flow. Ещё три — защитные фильтры волатильности, funding и ликвидности.'},
+      {title:'Плечо и размер',text:'Плечо всегда 2×. Размер считается так, чтобы стоп стоил около 1% equity. На маленьком счёте берётся минимум $10, если риск не выше 2.5%. Одна позиция не больше 0.75× equity, все вместе не больше 2×.'},
+      {title:'Пример',example:'При notional $100 и плече 2× расчётная маржа — $50. Движение цены на +2% даёт примерно +$2 gross P&L и около +4% ROI на маржу до комиссии, проскальзывания и funding. Плечо повторно к денежному P&L не умножается.'}
     ]},
   {id:'grid',label:'Futures Grid',title:'Нейтральный фьючерсный Grid',
     intro:'Это сетка по Binance USDⓈ-M perpetual, а не покупка и хранение spot-монет. На уровнях диапазона открываются paper LONG и SHORT позиции с плечом 2×.',
     blocks:[
+      {title:'Новые сетки выключены',text:'В бэктестах Grid теряет деньги ещё до комиссий, поэтому новые сетки не открываются. Уже запущенная сетка доработает по своим правилам.'},
       {title:'Когда Grid запускается',text:'Диапазон строится по high/low последних 24 закрытых свечей 15m. Нужны ADX ≤22, ширина 1.6–12%, цена в центральных 70% диапазона, достаточный оборот, узкий spread и допустимый funding. Сетка делит диапазон на 4–12 уровней с шагом от 0.40%.'},
       {title:'Пример цикла',example:'Допустим, уровни стоят через $0.50. Цена пересекает уровень $101.50 вниз — Grid открывает LONG с целью на $102.00. Если цена доходит до следующего уровня вверх, LONG закрывается. При движении вверх отдельный уровень может открыть SHORT с целью на уровень ниже.'},
       {title:'Защита диапазона',text:'На одну пару можно открыть до двух лотов; одновременно работает до двух сеток. Выход цены за фиксированную границу закрывает оставшиеся лоты и ставит пару на часовую паузу. В живой схеме синяя линия — mark price, зелёная L — LONG с целью выше, красная S — SHORT с целью ниже.'},
@@ -944,17 +946,17 @@ const guideSections=[
       {title:'Что вычитается',items:[
         'Комиссия на входе и выходе: paper-модель закладывает 0.05% на сторону.',
         'Проскальзывание: 0.02% на сторону.',
-        'Funding на времени расчёта. В paper-модели используется последняя полученная ставка, поэтому следующий settlement может отличаться.'
+        'Funding на времени расчёта. Берётся расчётная ставка Binance, а пока её нет — последняя известная.'
       ]},
       {title:'Пример знака',example:'На позиции LONG notional $100 движение цены −1% даёт около −$1 gross. На SHORT то же движение даёт около +$1 gross. Net P&L будет меньше/больше на комиссии, проскальзывание и funding.'}
     ]},
-  {id:'risk',label:'Входы и выходы',title:'Стопы, фиксация и пауза',
+  {id:'risk',label:'Входы и выходы',title:'Стопы, трейл и пауза',
     intro:'Каждая стратегия управляет своими позициями и своей паузой. Пауза запрещает новые входы, но оставляет выходы уже открытых позиций активными.',
     blocks:[
       {title:'Normal Futures',items:[
-        'Начальный stop — 1.5 ATR.',
-        'На 1R закрывается половина позиции; стоп остатка переносится к расчётной безубыточности.',
-        'Остаток сопровождается трейлом 2 ATR; также возможен выход по обратному сигналу или через 24 часа.'
+        'Начальный stop — 3 ATR 6-часовых свечей.',
+        'После каждого закрытия 6-часовой свечи stop подтягивается на 5 ATR от лучшей цены.',
+        'Позиция закрывается целиком, когда EMA20 и EMA50 пересекаются против неё. Лимита времени и частичной фиксации нет.'
       ]},
       {title:'Futures Grid',text:'Лот закрывается на следующем уровне сетки. Если mark выходит за верхнюю или нижнюю границу, система закрывает оставшиеся лоты и включает cooldown на час.'},
       {title:'Граница paper-модели',text:'Исполнение моделируется по публичному mark price с заданными расходами. Очередь лимитных ордеров и цену ликвидации биржи проект не симулирует.'}
@@ -1035,7 +1037,7 @@ function openNormalDetails(label) {
     const content=node('div');content.id='gridLiveContent';renderGridPanel(content);panel.append(content);
   } else if (label==='Pools'||label==='Risk') {
     panel.append(node('p','Binance USDⓈ-M public data · USDT perpetuals · '+(normalState?.asOf?stamp(normalState.asOf)+' UTC':'waiting for first scan')+
-      ' · LONG and SHORT are paper decisions only. Entry threshold '+(normalState?.policy?.minScore||7)+'/10.'));
+      ' · LONG and SHORT are paper decisions only. Entry threshold '+(normalState?.policy?.minScore||10)+'/10.'));
     if (!checks.length) panel.append(node('p',normalState?.error||normalState?.reason||'Waiting for closed candle data.'));
     for (const row of checks) {
       const line=node('div',null,'rule normal-rule');
@@ -1043,7 +1045,7 @@ function openNormalDetails(label) {
         node('span',(row.long?'L✓ ':'L· ')+(row.short?'S✓':'S·'),row.long||row.short?'green':'orange'));
       panel.append(line);
     }
-    panel.append(node('p','Liquidity and volatility gates can block an entry even when a score reaches 7/10. Missing funding, open-interest or candle data means WAIT.'));
+    panel.append(node('p','All ten checks must agree within one hour after a 6h candle closes. Missing funding or candle data means WAIT.'));
   } else if (label==='Positions') {
     const positions=normalState?.book?.positions||[];
     if (!positions.length) panel.append(node('p','No open futures paper positions.'));
@@ -1058,7 +1060,7 @@ function openNormalDetails(label) {
       panel.append(row);
     }
   } else if (label==='Lab') {
-    panel.append(node('p','Paper run is recording public futures market data. This live paper log is not a historical backtest.'));
+    panel.append(node('p','This is the live paper log. Run node backtest.mjs for the historical test with a separate holdout period.'));
     const link=node('a','Download normal futures paper JSON ↓');link.href='/api/normal/history';panel.append(link);
   } else {
     const link=node('a','Download normal futures paper JSON ↓');link.href='/api/normal/history';panel.append(link);
@@ -1082,9 +1084,9 @@ function renderNormalDesk() {
   const market=markets.find(row=>row.symbol===symbol);
   const position=data?.book?.positions?.find(row=>row.symbol===symbol);
   const positions=data?.book?.positions||[];
-  const eq=data?.equity??5000,closed=(data?.book?.wins||0)+(data?.book?.losses||0);
+  const eq=data?.equity??10000,closed=(data?.book?.wins||0)+(data?.book?.losses||0);
   const stale=!data?.asOf || Date.now()-data.asOf>45000 || !!data.error;
-  const health=data?.error?'OFFLINE':stale?'CONNECTING':data.warnings?.length?'LIMITED':'PAPER';
+  const health=data?.error?'OFFLINE':stale?data?.asOf?'STALE':'CONNECTING':data.warnings?.length?'LIMITED':'PAPER';
   const indicatorRows=signal?.checks||[];
   const colors=data?.policy?.colors||{};
   const tokens=evaluated.map(row=>{
@@ -1103,7 +1105,7 @@ function renderNormalDesk() {
   document.querySelector('.session').innerHTML='<i></i><strong id="health">'+health+'</strong> · Binance USDⓈ-M · '+
     (data?.paused?'PAUSED · ':'')+'<span id="clock">'+(data?.asOf?stamp(data.asOf)+' UTC':'—')+'</span> · paper only · <a href="/landing">Landing</a>';
   document.querySelector('.account .label').textContent='Normal futures equity · USD';
-  $('multiple').nextSibling.textContent=' from $50 · ';
+  $('multiple').nextSibling.textContent=' from '+dollars(data?.policy?.initial||10000)+' · ';
   $('trades').nextSibling.textContent=' closed · ';
   $('wins').nextSibling.textContent=' / ';
   $('pairs').previousElementSibling.textContent='Perp pairs';$('signals').previousElementSibling.textContent='24h turnover';
@@ -1114,25 +1116,25 @@ function renderNormalDesk() {
   $('passed').textContent=evaluated.filter(row=>row.side!=='WAIT').length;
   $('blocked').textContent=evaluated.filter(row=>row.status==='BLOCK').length;
   $('consensus').textContent=signal?Math.max(signal.longScore,signal.shortScore)+'/10':'—';
-  $('balance').textContent=dollars(eq);$('balance').className=eq<(data?.policy?.initial||5000)?'red':'green';
-  $('balance').title='Balance '+dollars(data?.book?.balance||5000)+' · '+positions.length+' open · fees '+((data?.policy?.feeRate||.0005)*100).toFixed(3)+'%/side';
+  $('balance').textContent=dollars(eq);$('balance').className=eq<(data?.policy?.initial||10000)?'red':'green';
+  $('balance').title='Balance '+dollars(data?.book?.balance||10000)+' · '+positions.length+' open · fees '+((data?.policy?.feeRate||.0005)*100).toFixed(3)+'%/side';
   $('trades').textContent=closed;$('wins').textContent=(data?.book?.wins||0)+'W';$('losses').textContent=(data?.book?.losses||0)+'L';
-  $('multiple').textContent=$('growth').textContent=(eq/(data?.policy?.initial||5000)).toFixed(2)+'×';
+  $('multiple').textContent=$('growth').textContent=(eq/(data?.policy?.initial||10000)).toFixed(2)+'×';
   $('rate').textContent=closed?Math.round((data.book.wins/closed)*100)+'%':'—';
   $('best').textContent=data?.book?.best?signed(data.book.best):'—';
   $('action').textContent=data?.type||'WAIT';$('action').dataset.type=data?.type||'WAIT';
   $('symbol').replaceChildren(normalPairBadge(symbol));
-  reasonButton.textContent=signal?Math.max(signal.longScore,signal.shortScore)+'/10 · '+signal.reason:'Waiting for market data';
-  reasonButton.title='Open the ten Normal Futures indicator checks';
+  reasonButton.textContent=data?.error?'Feed error · '+data.error:signal?Math.max(signal.longScore,signal.shortScore)+'/10 · '+signal.reason:'Waiting for market data';
+  reasonButton.title=data?.error||'Open the ten Normal Futures indicator checks';
   reasonButton.onclick=()=>openNormalDetails('Pools');
   $('empty').hidden=!!position;$('open').hidden=!position;
   $('open').parentNode.classList.toggle('active',!!position);
   $('open').parentNode.classList.add('normal');
   $('empty').replaceChildren(node('span',data?.error?'feed unavailable':'flat'),
-    node('small',data?.error||data?.reason||'Waiting for 7/10 directional confirmation'));
+    node('small',data?.error||data?.reason||'Waiting for 10/10 on a 6h close'));
   const positionHeading=document.querySelector('.position h3'),positionLink=positionHeading.querySelector('button');
-  if (positionLink) positionLink.textContent=positions.length+' open · 2–5× score based';
-  else positionHeading.textContent=positions.length+' open · 2–5× score based';
+  if (positionLink) positionLink.textContent=positions.length+' / '+(data?.policy?.maxOpen||4)+' open · 2×';
+  else positionHeading.textContent=positions.length+' / '+(data?.policy?.maxOpen||4)+' open · 2×';
   $('open').parentNode.title=position?position.side+' · '+position.symbol+' · stop '+usdValue(position.stopPrice):'';
   inventory.hidden=true;
   $('size').previousSibling.textContent='notional / margin ';
@@ -1154,8 +1156,7 @@ function renderNormalDesk() {
   $('status').textContent=stale?'STALE':position?.side||'FLAT';
   $('status').classList.toggle('long',position?.side==='LONG');$('status').classList.toggle('short',position?.side==='SHORT');
   if (bars.length>1) {
-    const levels=position?[[1,'ENTRY','#dacfd5'],[position.target1/position.entryPrice,'TP1','#abf6ae'],
-      [position.stopPrice/position.entryPrice,'SL','#ff4569']]:[];
+    const levels=position?[[1,'ENTRY','#dacfd5'],[position.stopPrice/position.entryPrice,'SL','#ff4569']]:[];
     const rows=(data?.trades||[]).filter(row=>row.symbol===symbol).map(row=>[
       Math.floor((row.time||0)/60_000),row.type,
       symbol,row.pnl||0]);
@@ -1303,7 +1304,7 @@ async function refreshNormal(action) {
   } catch (error) {
     normalState={...(normalState||{}),asOf:normalState?.asOf||0,error:'Normal feed unavailable · '+error.message,
       reason:'Waiting for Binance public data',markets:normalState?.markets||[],evaluated:normalState?.evaluated||[],
-      trades:normalState?.trades||[],book:normalState?.book||{balance:5000,wins:0,losses:0,best:0,positions:[]},equity:normalState?.equity||5000};
+      trades:normalState?.trades||[],book:normalState?.book||{balance:10000,wins:0,losses:0,best:0,positions:[]},equity:normalState?.equity||10000};
   } finally {
     normalPending=false;
     if (marketMode==='normal') {renderNormalDesk();refreshVisibleGrid();}

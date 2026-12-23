@@ -14,7 +14,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createTracker,pairPrices} from './tracker.mjs';
 import {historyBars} from './market.mjs';
 import {restoreBook,checkInventory,snapshot} from './portfolio.mjs';
-import {evaluateFuturesPair,initialFuturesBook,processFuturesMarkets,futuresEquity,futuresPolicy,leverageForScore} from './futures.mjs';
+import {evaluateFuturesPair,initialFuturesBook,processFuturesMarkets,futuresEquity,futuresPolicy} from './futures.mjs';
 import {futuresSymbols} from './binance-futures.mjs';
 
 const now=Date.now();
@@ -62,15 +62,21 @@ function futuresMarket({symbol='BTCUSDT',direction=1,markFactor=1,at=now}={}) {
     return {openTime:closeTime-899999,closeTime,open,high:Math.max(open,close)*1.004,
       low:Math.min(open,close)*.996,close,volume:100,quoteVolume:100*close,takerBuyQuoteVolume:65*close};
   });
+  const bars6h=Array.from({length:300},(_,i)=>{
+    const at6=j=>bars5m.at(-1).close*(1-direction*1.3e-8*(299**3-j**3));
+    const close=at6(i),open=at6(i-1),quoteVolume=(i>=297?200:100)*close,closeTime=at-(299-i)*21600000-10000;
+    return {openTime:closeTime-21599999,closeTime,open,high:Math.max(open,close)*1.004,low:Math.min(open,close)*.996,
+      close,quoteVolume,takerBuyQuoteVolume:quoteVolume*(direction>0?.65:.35)};
+  });
   const close=bars5m.at(-1).close;
   return {symbol,asOf:at,markPrice:close*markFactor,fundingRate:.0001,nextFundingTime:at+60*60*1000,
     quoteVolume24h:100_000_000,bid:close*.9999,ask:close*1.0001,spreadPct:.02,
-    bars5m,bars15m,openInterest:[0,1,2,3].map(i=>({time:at-(3-i)*900000,value:100+i*.2}))};
+    bars5m,bars15m,bars6h};
 }
 const tick=(b,price,ms)=>processTick(b,{...pool,price},{...swap,price,at:now+ms},now+ms,
   assess(pool,signalRows(now+ms),now+ms));
 
-test('Normal futures use ten independent directional checks for long and short',()=>{
+test('Normal futures require all ten checks for long and short',()=>{
   const long=evaluateFuturesPair(futuresMarket({direction:1}),now);
   const short=evaluateFuturesPair(futuresMarket({symbol:'ETHUSDT',direction:-1}),now);
   assert.equal(long.side,'LONG');
@@ -92,32 +98,63 @@ test('Normal futures scan sixteen unique USDT perpetual pairs',()=>{
   }
 });
 
-test('Normal futures score maps to 2x–5x and exits through partial then ATR stop',()=>{
-  assert.deepEqual([7,8,9,10].map(leverageForScore),[2,3,4,5]);
+test('Normal futures use fixed 2x leverage, about 1% stop risk and exit when the 6h trend reverses',()=>{
   const book=initialFuturesBook(),first=futuresMarket();
-  const entered=processFuturesMarkets(book,[first],now);
-  assert.equal(entered.events[0].type,'LONG');
-  assert.equal(entered.events[0].leverage,leverageForScore(entered.events[0].score));
-  assert.equal(book.positions[0].riskCapPct,.5*entered.events[0].leverage);
-  assert.ok(entered.events[0].notional<=futuresPolicy.initial/100*entered.events[0].leverage*1.001);
-  assert.ok(entered.events[0].notional<=futuresPolicy.initial/100*futuresPolicy.maxGrossExposure*1.001);
-  assert.equal(book.positions.length,1);
-  const position=book.positions[0],entryCandle=position.opened;
-  assert.ok(position.stopPrice<position.entryPrice);
-  assert.ok(position.target1>position.entryPrice);
+  const [entry]=processFuturesMarkets(book,[first],now).events;
+  assert.equal(entry.type,'LONG');
+  assert.equal(entry.leverage,2);
+  const p=book.positions[0];
+  assert.ok(entry.stopRiskPct<=1.001);
+  assert.ok(p.notional<=futuresPolicy.initial/100*futuresPolicy.maxPositionExposure+1e-9);
+  assert.ok(Math.abs(p.entryPrice-p.stopPrice-3*p.atr)<1e-9);
   processFuturesMarkets(book,[{...first,asOf:now+15000}],now+15000);
   assert.equal(book.positions.length,1);
-  assert.equal(book.positions[0].opened,entryCandle);
+  const turned={...futuresMarket({direction:-1}),markPrice:p.entryPrice};
+  const closed=processFuturesMarkets(book,[turned],now).events;
+  assert.equal(closed[0].type,'CLOSE');
+  assert.match(closed[0].reason,/trend reversed/);
+});
 
-  const partial=processFuturesMarkets(book,[{...first,asOf:now+30000,markPrice:position.target1*1.01}],now+30000);
-  assert.equal(partial.events[0].type,'PARTIAL');
-  assert.equal(book.positions[0].partial,true);
-  assert.ok(book.positions[0].qty<book.positions[0].initialQty);
-  const protectedStop=book.positions[0].stopPrice;
-  const stopped=processFuturesMarkets(book,[{...first,asOf:now+45000,markPrice:protectedStop*.999}],now+45000);
-  assert.equal(stopped.events.at(-1).type,'STOP');
+test('Normal futures enter only within an hour after a 6h close and skip any failed check',()=>{
+  const market=futuresMarket(),late=now+2*3600_000;
+  const waiting=evaluateFuturesPair({...market,asOf:late},late);
+  assert.equal(waiting.longScore,10);
+  assert.equal(waiting.side,'WAIT');
+  assert.match(waiting.reason,/entry window closed/);
+  const quiet=futuresMarket();
+  for (const b of quiet.bars6h) {b.quoteVolume=100;b.takerBuyQuoteVolume=65;}
+  const nine=evaluateFuturesPair(quiet,now);
+  assert.equal(nine.longScore,9);
+  assert.equal(nine.side,'WAIT');
+  const stale=now+7*3600_000;
+  assert.equal(evaluateFuturesPair({...market,asOf:stale},stale).reason,'Stale candle feed');
+});
+
+test('Normal trail moves only at a 6h close and never loosens; a stop blocks re-entry on that candle',()=>{
+  const book=initialFuturesBook(),size=6*3600_000,close=Math.floor(now/size)*size;
+  const at=close+60_000,first=futuresMarket({at});
+  first.bars6h.forEach((b,i)=>{b.closeTime=close-1-(299-i)*size;b.openTime=b.closeTime-size+1;});
+  processFuturesMarkets(book,[first],at);
+  const p=book.positions[0],initial=p.stopPrice;
+  const rise={...first,asOf:at+15000,markPrice:first.markPrice*1.2};
+  processFuturesMarkets(book,[rise],at+15000);
+  assert.equal(p.stopPrice,initial);
+  const later=at+size,next={...rise,asOf:later,bars6h:first.bars6h.map(b=>({...b,openTime:b.openTime+size,closeTime:b.closeTime+size}))};
+  processFuturesMarkets(book,[next],later);
+  const raised=book.positions[0].stopPrice;
+  assert.ok(raised>initial);
+  const hit={...next,asOf:later+15000,markPrice:raised*.99};
+  const {events}=processFuturesMarkets(book,[hit],later+15000);
+  assert.deepEqual(events.map(e=>e.type),['STOP']);
+  assert.match(events[0].reason,/trailing/);
   assert.equal(book.positions.length,0);
-  assert.equal(book.wins+book.losses,1);
+});
+
+test('Positions opened by the retired 5m rules are closed once and new grids stay off',()=>{
+  const at=base+30000,book=heldBook({rules:undefined});
+  assert.match(processFuturesMarkets(book,[quote(at)],at).events[0].reason,/retired/);
+  assert.equal(book.positions.length,0);
+  assert.equal(gridPolicy.newGrids,false);
 });
 
 test('Normal futures stops losing papers and keeps its ledger separate',async t=>{
@@ -399,8 +436,8 @@ test('restart, duplicate snapshot, disconnect, pause and HTTP boundaries', async
   assert.equal((await (await toggle('pause')).json()).paused,true);
   assert.equal((await (await toggle('resume')).json()).paused,false);
   const normal=await (await fetch(origin+'/api/normal')).json();
-  assert.equal(normal.policy.minScore,7);
-  assert.equal(normal.book.balance,policy.initial);
+  assert.equal(normal.policy.minScore,10);
+  assert.equal(normal.book.balance,futuresPolicy.initial);
   const normalToggle=action=>fetch(origin+'/api/normal/'+action,{method:'POST',headers:{origin,'X-Nova':'paper'}});
   assert.equal((await (await normalToggle('pause')).json()).paused,true);
   assert.equal(desk.state().paused,false);
@@ -1445,4 +1482,170 @@ test('RYOSHI study isolates the first withdrawal from the separate entry veto an
   assert.ok(shown.runner.left>.22);
   assert.equal(withdrawalStudy({...buy,id:'other'},quotes,policy.maxLag),undefined);
   assert.equal(withdrawalStudy(buy,quotes.slice(0,-1),policy.maxLag),undefined);
+});
+
+import {futuresUsedMargin} from './futures.mjs';
+import {fetchBinanceFutures} from './binance-futures.mjs';
+import {gridPolicy,initialGridBook,processGridMarkets,gridEquity,evaluateGridPair} from './grid.mjs';
+import {prepare,replay} from './backtest.mjs';
+
+const minute=60_000,base=Math.floor(now/minute)*minute;
+const bar1m=(i,low=100,high=100,open=100,close=100)=>({openTime:base+i*minute,closeTime:base+(i+1)*minute-1,open,high,low,close});
+const quote=(at,extra={})=>({symbol:'X',asOf:at,markPrice:100,fundingRate:0,nextFundingTime:base+4*3600_000,...extra});
+const heldBook=(extra={})=>({...initialFuturesBook(),paused:true,positions:[{symbol:'X',side:'LONG',opened:base,entryPrice:100,
+  mark:100,qty:1,initialQty:1,notional:100,stopPrice:98,initialStop:98,rules:futuresPolicy.rules,high:100,low:100,
+  realized:0,score:7,leverage:2,nextFundingTime:base+4*3600_000,
+  path:{seen:base+15000,next:base+minute,openTime:base,high:100,low:99},...extra}]});
+
+test('Normal positions and entry fees never use more isolated margin than equity',()=>{
+  const book=initialFuturesBook();
+  const markets=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'].map(symbol=>{
+    const m=futuresMarket({symbol});
+    for (const b of m.bars6h) {b.high=Math.max(b.open,b.close);b.low=Math.min(b.open,b.close);}
+    return m;
+  });
+  processFuturesMarkets(book,markets,now);
+  assert.ok(book.positions.length>=2);
+  // Cash has already paid the entry fees, so margin must fit into what is left.
+  assert.ok(futuresUsedMargin(book)<=book.balance/100+.01);
+  assert.ok(book.positions.reduce((sum,p)=>sum+p.notional,0)<=futuresPolicy.initial/100*futuresPolicy.maxGrossExposure);
+});
+
+test('Normal stop triggers on a wick between scans and fills at the stop, not the later mark',()=>{
+  const book=heldBook(),at=base+minute+20000;
+  const {events}=processFuturesMarkets(book,[quote(at,{bars1m:[bar1m(0,99),bar1m(1,97)]})],at);
+  assert.equal(events[0].type,'STOP');
+  assert.ok(Math.abs(events[0].price-98*(1-futuresPolicy.slippage))<1e-9);
+  assert.equal(book.positions.length,0);
+});
+
+test('Normal ignores a minute low seen before entry but reacts to a new low of the same minute',()=>{
+  const at=base+30000,seen={path:{seen:base+15000,next:base+minute,openTime:base,high:100,low:97}};
+  const old=heldBook(seen);
+  processFuturesMarkets(old,[quote(at,{bars1m:[bar1m(0,97)]})],at);
+  assert.equal(old.positions.length,1);
+  const fresh=heldBook(seen);
+  processFuturesMarkets(fresh,[quote(at,{bars1m:[bar1m(0,96)]})],at);
+  assert.equal(fresh.positions.length,0);
+});
+
+test('Normal short stops on a high wick and ignores a favorable low',()=>{
+  const at=base+minute+20000,short={side:'SHORT',stopPrice:102,initialStop:102};
+  const run=(low,high)=>processFuturesMarkets(heldBook(short),[quote(at,{bars1m:[bar1m(0,99),bar1m(1,low,high)]})],at).events;
+  assert.deepEqual(run(95,103).map(e=>e.type),['STOP']);
+  assert.deepEqual(run(95,101),[]);
+});
+
+test('Normal gap opens fill at the open and an outage longer than the minute feed uses 5m candles',()=>{
+  const gapAt=base+minute+20000,gap=heldBook();
+  const filled=processFuturesMarkets(gap,[quote(gapAt,{bars1m:[bar1m(0,99),bar1m(1,94,96,95,96)]})],gapAt);
+  assert.ok(Math.abs(filled.events[0].price-95*(1-futuresPolicy.slippage))<1e-9);
+
+  const at=base+180*minute,book=heldBook();
+  const bars1m=Array.from({length:99},(_,i)=>bar1m(82+i));
+  const bars5m=Array.from({length:36},(_,i)=>({openTime:base+i*5*minute,closeTime:base+(i+1)*5*minute-1,
+    open:100,high:100,low:i===4?97:100,close:100}));
+  const {events}=processFuturesMarkets(book,[quote(at,{bars1m,bars5m})],at);
+  assert.equal(events[0].type,'STOP');
+  assert.equal(events[0].time,base+20*minute);
+});
+
+test('Funding charges every missed period at its settled rate and carries fractions of a cent',()=>{
+  const hour=3600_000,at=base+13*hour,fundingHistory=[4,8,12].map((h,i)=>({time:base+h*hour,rate:[.001,.002,.003][i]}));
+  const book=heldBook();
+  processFuturesMarkets(book,[quote(at,{fundingRate:.009,nextFundingTime:base+16*hour,fundingIntervalMs:4*hour,fundingHistory})],at);
+  assert.equal(book.balance,futuresPolicy.initial-60);
+  assert.equal(book.positions[0].nextFundingTime,base+16*hour);
+
+  const small=heldBook({qty:.4,initialQty:.4,notional:40});
+  const last=base+20.5*hour;
+  processFuturesMarkets(small,[quote(last,{fundingRate:.0001,nextFundingTime:base+24*hour,fundingIntervalMs:4*hour})],last);
+  // Five periods of 0.4 cents: two whole cents instead of five rounded zeros.
+  assert.equal(small.balance,futuresPolicy.initial-2);
+});
+
+const gridBook=(lots=[],extra={})=>({...initialGridBook(),grids:[{symbol:'X',opened:base,lower:98,upper:102,step:1,levelCount:4,
+  adx:10,lastMark:100.5,nextFundingTime:base+4*3600_000,path:{seen:base+15000,next:base+minute,openTime:base,high:100.5,low:100.5},lots}],...extra});
+const gridTick=(book,bars1m,mark,at=base+minute+20000)=>processGridMarkets(book,
+  [quote(at,{markPrice:mark,bars1m:[bar1m(0,100.5,100.5,100.5,100.5),...bars1m]})],at).events;
+
+test('Grid opens on a crossed level and takes profit one level away, net of costs',()=>{
+  const book=gridBook();
+  assert.deepEqual(gridTick(book,[bar1m(1,99.9,100.5,100.5,99.9)],99.9).map(e=>e.type),['GRID_LONG']);
+  assert.equal(book.grids[0].lots[0].targetIndex,3);
+  const at=base+2*minute+20000;
+  const events=processGridMarkets(book,[quote(at,{markPrice:101.1,bars1m:[bar1m(1,99.9,100.5,100.5,99.9),bar1m(2,99.9,101.1,99.9,101.1)]})],at).events;
+  assert.equal(events.find(e=>e.type==='GRID_TP').realized,book.best);
+  assert.equal(book.wins,1);
+  assert.ok(book.balance>futuresPolicy.initial);
+});
+
+test('Grid break stops at the boundary after continuous movement and at the open after a gap',()=>{
+  const lot=()=>({side:'LONG',entryIndex:2,targetIndex:3,entryPrice:100,qty:.25,notional:25,opened:base,realized:0,nextFundingTime:base+4*3600_000});
+  for (const [candle,fill] of [[bar1m(1,96,100.5,100.5,96.5),98],[bar1m(1,95,96,95.5,96),95.5]]) {
+    const book=gridBook([lot()]),events=gridTick(book,[candle],candle.close);
+    const stop=events.find(e=>e.type==='GRID_STOP' && e.pnl!=null && e.side==='LONG');
+    assert.ok(Math.abs(stop.price-fill*(1-futuresPolicy.slippage))<1e-9);
+    assert.equal(book.grids.length,0);
+    assert.ok(book.cooldowns.X>now);
+    assert.equal(gridEquity(book),book.balance);
+  }
+});
+
+test('Paused grid opens nothing but still closes targets, including the outer level',()=>{
+  const lot={side:'LONG',entryIndex:3,targetIndex:4,entryPrice:101,qty:.25,notional:25,opened:base,realized:0,nextFundingTime:base+4*3600_000};
+  const book=gridBook([lot],{paused:true});
+  const events=gridTick(book,[bar1m(1,100.5,102,100.5,102)],102);
+  assert.deepEqual(events.map(e=>e.type),['GRID_TP']);
+  assert.equal(evaluateGridPair({symbol:'X',error:'down'}).status,'WAIT');
+});
+
+test('A rate limit stops requests, keeps the old snapshot time and is shown on both desks',async t=>{
+  let at=now,calls=0,limited=false;
+  const desk=createDesk(':memory:',{normal:async time=>{
+    calls++;
+    if (limited) throw Object.assign(new Error('Binance 429 · /test'),{retryAt:at+60000});
+    return {asOf:time,markets:[futuresMarket({at:time})]};
+  }},()=>at);
+  t.after(()=>desk.close());
+  await desk.futuresScan();
+  const good=desk.normalState().asOf;
+  limited=true;at+=15000;
+  await assert.rejects(desk.futuresScan(),/rate limited/);
+  assert.match(desk.normalState().error,/429/);
+  assert.match(desk.gridState().error,/429/);
+  assert.equal(desk.normalState().asOf,good);
+  at+=15000;await desk.futuresScan();
+  assert.equal(calls,2);
+  limited=false;at+=60000;await desk.futuresScan();
+  assert.equal(calls,3);
+  assert.equal(desk.normalState().error,undefined);
+});
+
+test('Binance feed reports Retry-After and tolerates missing minute candles',async()=>{
+  let status=200;
+  const fetcher=async url=>{
+    const path=new URL(url).pathname,symbol=new URL(url).searchParams.get('symbol');
+    if (status!==200) return {ok:false,status,headers:new Headers({'retry-after':'7'})};
+    if (path.endsWith('markPriceKlines')) return {ok:false,status:500,headers:new Headers()};
+    const all=make=>futuresSymbols.map(s=>({symbol:s,...make}));
+    const body=path.endsWith('24hr')?all({quoteVolume:'1e9'}):path.endsWith('bookTicker')?all({bidPrice:'99',askPrice:'101'}):
+      path.endsWith('premiumIndex')?all({markPrice:'100',lastFundingRate:'0.0001',nextFundingTime:now+1000}):
+      path.endsWith('fundingRate')?[{fundingTime:now-6*3600_000},{fundingTime:now-2*3600_000}].map(r=>({...r,symbol,fundingRate:'0.0002'})):[];
+    return {ok:true,json:async()=>body};
+  };
+  const {markets}=await fetchBinanceFutures(fetcher,now);
+  assert.equal(markets[0].error,undefined);
+  assert.equal(markets[0].markPrice,100);
+  assert.equal(markets[0].fundingIntervalMs,4*3600_000);
+  status=429;
+  await assert.rejects(fetchBinanceFutures(fetcher,now),error=>error.retryAt>Date.now()+5000 && error.retryAt<=Date.now()+7000);
+});
+
+test('Backtest without price movement leaves both accounts untouched',()=>{
+  const step=15*minute,start=Date.UTC(2026,0,1),rows=Array.from({length:10},(_,i)=>[start+i*step,100,100,100,100,10,5]);
+  const results=replay([prepare('X',{k:rows,f:[]})],start,start+10*step,5000,true);
+  assert.deepEqual(results.map(r=>[r.name,r.net,r.closed]),[['Normal',0,0],['Grid',0,0]]);
+  const joined=prepare('X',{k:Array.from({length:24},(_,i)=>[start+i*step,100+i,102+i,99+i,101+i,10,6]),f:[]}).six;
+  assert.deepEqual([joined[0].open,joined[0].high,joined[0].low,joined[0].close,joined[0].quoteVolume],[100,125,99,124,240]);
 });
