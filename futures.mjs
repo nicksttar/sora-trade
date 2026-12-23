@@ -88,8 +88,9 @@ export function evaluateFuturesPair(market,now=Date.now()) {
   const empty={symbol:market?.symbol||'—',asOf:market?.asOf||0,side:'WAIT',status:'WAIT',
     reason:market?.error||'Waiting for exchange data',longScore:0,shortScore:0,checks:[],bars:[],atr:NaN,trend:0,strength:0};
   if (!market || market.error) return {...empty,reason:market?.error||empty.reason};
-  const five=closedBars(market.bars5m,now),mark=Number(market.markPrice);
-  const chartBars=five.map(b=>({minute:Math.floor(b.openTime/60_000),open:b.open,high:b.high,low:b.low,
+  const mark=Number(market.markPrice);
+  // The chart also shows the forming 5m candle; signals use closed 6h candles only.
+  const chartBars=closedBars(market.bars5m,Infinity).map(b=>({minute:Math.floor(b.openTime/60_000),open:b.open,high:b.high,low:b.low,
     price:b.close,volume:volumeQuote(b)}));
   const i=mark>0&&market.bars6h?trendIndicators(market.bars6h,now):null;
   if (!i) return {...empty,reason:'Insufficient closed 6h candles',bars:chartBars};
