@@ -19,10 +19,10 @@ let priorTick = -1, lastFrame = 0;
 let animationFrame;
 
 const normalReasons = {
-  BUY: ['7/10 direction score · paper entry', 'VWAP and trend checks passed', 'Taker flow and open interest confirmed'],
-  PARTIAL: ['1R target reached · half closed', 'Partial exit · stop moved to break-even'],
-  SELL: ['Opposite direction confirmed · paper close', 'Trailing stop · paper exit'],
-  STOP: ['Initial stop · 1.5 ATR', 'Trailing stop · 2 ATR'],
+  BUY: ['10/10 checks on 6h close · paper entry', 'VWAP and trend checks passed', 'Taker flow and volume confirmed'],
+  PARTIAL: ['Scenario partial exit · not a strategy rule'],
+  SELL: ['6h trend reversed · paper close', 'Trailing stop · paper exit'],
+  STOP: ['Initial stop · 3 ATR', 'Trailing stop · 5 ATR'],
   BLOCK: ['Funding crowding filter · skip', 'Spread or 24h turnover filter · skip']
 };
 

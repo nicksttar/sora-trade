@@ -25,13 +25,20 @@ export function createDesk(filename, market={discover,detail,inspectMints,inspec
   const db = new DatabaseSync(filename);
   const futuresSource=market.normal||((now)=>fetchBinanceFutures(globalThis.fetch,now));
   const normalDesk=createFuturesDesk(db,futuresSource,clock),gridDesk=createGridDesk(db,futuresSource,clock);
-  let futuresScanning=false;
+  let futuresScanning=false,futuresRetryAt=0;
   async function futuresScan() {
-    if (futuresScanning) return;
+    if (futuresScanning || clock()<futuresRetryAt) return;
     futuresScanning=true;
     try {
       const snapshot=await futuresSource(clock());
       await Promise.all([normalDesk.scan(snapshot),gridDesk.scan(snapshot)]);
+    } catch (error) {
+      if (error.retryAt) {
+        futuresRetryAt=error.retryAt;
+        error.message+=' · rate limited, retry after '+new Date(error.retryAt).toISOString().slice(11,19)+' UTC';
+      }
+      normalDesk.fail(error);gridDesk.fail(error);
+      throw error;
     } finally {futuresScanning=false;}
   }
   db.exec(`

@@ -12,14 +12,14 @@ const agents = [
 ];
 
 const normalWarriors = [
-  ['15M TREND', '#5ffff8', 'EMA20 / EMA50', 'M-16 14 H16 M-16 6 H6 M-16 -2 H12 M-16 -10 H-2 M-16 -18 H14'],
-  ['5M TREND', '#bf72ff', 'EMA9 / EMA21', 'M0 -18 V18 M-16 -6 H16 M-14 -6 L-20 8 H-8 Z M14 -6 L8 8 H20 Z'],
+  ['6H TREND', '#5ffff8', 'EMA20 / EMA50', 'M-16 14 H16 M-16 6 H6 M-16 -2 H12 M-16 -10 H-2 M-16 -18 H14'],
+  ['LONG TREND', '#bf72ff', 'Price / EMA200', 'M0 -18 V18 M-16 -6 H16 M-14 -6 L-20 8 H-8 Z M14 -6 L8 8 H20 Z'],
   ['RSI 14', '#e3fa55', 'Momentum threshold', 'M-16 10 A18 18 0 1 1 16 10 M-9 4 A10 10 0 1 1 9 4 M0 -16 V4 M-4 -10 L0 -16 L4 -10'],
   ['MACD', '#ff8844', 'Direction and slope', 'M-20 8 Q-8 -12 0 0 T20 -8 M-20 -12 L20 -12 M-20 14 L20 14'],
-  ['VWAP 2H', '#ffbd51', 'Price location', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
+  ['VWAP 6D', '#ffbd51', 'Price location', 'M-20 8 L-10 -6 L-2 4 L8 -14 L18 -2 M-18 -14 H18'],
   ['REL VOLUME', '#59df7d', 'Volume confirmation', 'M0 -20 L17 -12 V3 Q16 15 0 21 Q-16 15 -17 3 V-12 Z M-9 2 H9 M-9 8 H5'],
   ['TAKER FLOW', '#ff396f', 'Buy / sell ratio', 'M-12 14 L-12 -8 L-18 -2 M-12 -8 L-6 -2 M4 -12 V12 L10 6 M4 12 L-2 6 M16 -14 V14'],
-  ['OPEN INTEREST', '#55f4d0', 'Change confirmation', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
+  ['VOLATILITY', '#55f4d0', 'ATR guard', 'M-11 -6 a6 6 0 1 1 -.1 0 M11 6 a6 6 0 1 1 -.1 0 M-6 -2 L6 2 M-11 10 L11 -10'],
   ['FUNDING', '#668aff', 'Crowding filter', 'M-20 0 H-10 L-5 -14 L2 14 L8 -9 L13 0 H20'],
   ['SPREAD + TURNOVER', '#4ad5ff', 'Execution quality', 'M0 -18 A18 18 0 1 0 .1 -18 M-18 0 H18 M0 -18 Q9 0 0 18 M0 -18 Q-9 0 0 18']
 ];
